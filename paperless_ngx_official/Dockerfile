@@ -1,5 +1,5 @@
 # Offizielle Paperless-ngx-Version (wird von der GitHub Action automatisch erhöht).
-ARG PAPERLESS_VERSION=3.5.1
+ARG PAPERLESS_VERSION=3.6.0
 FROM ghcr.io/paperless-ngx/paperless-ngx:${PAPERLESS_VERSION}
 
 # PostgreSQL-Hauptversion bewusst festgenagelt (wie im offiziellen Compose-Setup).

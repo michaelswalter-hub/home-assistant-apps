@@ -1,3 +1,7 @@
+## 3.6.0
+
+Offizielle Version 3.6.0 (passend zu Paperless-ngx 3.6.0).
+
 ## 3.5.1-12
 
 Scans über Home Assistant werden als echte DIN-A4-Seiten zusammengefügt (verlustfrei).
