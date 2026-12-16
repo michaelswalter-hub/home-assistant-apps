@@ -1,3 +1,7 @@
+## 3.6.1
+
+Offizielle Version 3.6.1 (passend zu Paperless-ngx 3.6.1).
+
 ## 3.6.0
 
 Offizielle Version 3.6.0 (passend zu Paperless-ngx 3.6.0).
