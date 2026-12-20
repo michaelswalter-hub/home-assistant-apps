@@ -1,0 +1,300 @@
+"""Hintergrund-Abgleich der Postfächer und alle Aktionen mit Lerneffekt."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from classifier import CATEGORIES, DEFAULT_IMPORTANCE, Claude, adjust_importance, rule_category
+from database import Database, now
+from mailbox import Mailbox, pdf_attachments
+from sensors import Sensors
+
+log = logging.getLogger("mail_sorter")
+INBOX = "INBOX"
+AI_BATCH = 8
+
+
+def load_options(path: Path = Path("/data/options.json")) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except Exception:
+        return {}
+
+
+class Worker:
+    def __init__(self, db: Database, options: dict):
+        self.db = db
+        self.options = options
+        self.accounts = [a for a in options.get("accounts", []) if a.get("email") and a.get("password")]
+        self.claude = Claude(options.get("anthropic_api_key", ""), options.get("claude_model", "claude-haiku-5-5"), db)
+        self.sensors = Sensors()
+        self.wake = threading.Event()
+        self.status: dict[str, dict] = {a["name"]: {"state": "wartet"} for a in self.accounts}
+        if not db.get("installed_at"):
+            db.set("installed_at", now())
+
+    def account(self, name: str) -> dict:
+        for acc in self.accounts:
+            if acc["name"] == name:
+                return acc
+        raise KeyError(name)
+
+    # --- Schleife ----------------------------------------------------------
+    def start(self):
+        threading.Thread(target=self._loop, name="sync", daemon=True).start()
+
+    def _loop(self):
+        while True:
+            for acc in self.accounts:
+                self.status[acc["name"]] = {"state": "läuft", "since": now()}
+                try:
+                    stats = self.sync_account(acc)
+                    self.status[acc["name"]] = {"state": "ok", "at": now(), **stats}
+                except Exception as err:
+                    log.exception("Abgleich %s fehlgeschlagen", acc["name"])
+                    self.status[acc["name"]] = {"state": "fehler", "at": now(), "error": str(err)[:300]}
+            try:
+                self.sensors.publish(self.db, self.accounts)
+            except Exception:
+                log.exception("Sensoren konnten nicht gemeldet werden")
+            self.wake.wait(int(self.options.get("poll_minutes", 5)) * 60)
+            self.wake.clear()
+
+    # --- Abgleich eines Kontos --------------------------------------------
+    def sync_account(self, acc: dict) -> dict:
+        name = acc["name"]
+        days = int(self.options.get("days_back", 30))
+        new_rows = []
+        with Mailbox(acc) as mb:
+            last_scan = self.db.get(f"sent_scan:{name}")
+            if not last_scan or time.time() - last_scan > 86400:  # einmal am Tag
+                self._learn_from_sent(mb)
+                self.db.set(f"sent_scan:{name}", time.time())
+
+            validity = mb.select(INBOX)
+            uids = set(mb.search_since(days))
+            known = {r["uid"]: r for r in self.db.query(
+                "SELECT * FROM mails WHERE account=? AND folder=? AND uidvalidity=? AND state='inbox'",
+                (name, INBOX, validity))}
+            with self.db.tx() as c:  # UIDVALIDITY geändert: alte Einträge stillegen
+                c.execute("UPDATE mails SET state='old' WHERE account=? AND folder=? AND uidvalidity<>? AND state='inbox'",
+                          (name, INBOX, validity))
+
+            # 1) Bekannte Mails: Flags abgleichen und daraus lernen
+            present = [u for u in known if u in uids]
+            flags = mb.fetch_flags(present) if present else {}
+            missing = [u for u in known if u not in uids]
+            still_there = mb.fetch_flags(missing) if missing else {}
+            for uid, row in known.items():
+                if uid in flags:
+                    self._apply_flags(row, flags[uid])
+                elif uid in still_there:  # nur aus dem Zeitfenster gefallen
+                    self._set(row["id"], state="old")
+                else:  # außerhalb der App gelöscht oder verschoben
+                    self._set(row["id"], state="removed")
+                    if not row["seen"]:
+                        self.db.bump_sender(row["from_addr"], ignored=1)
+
+            # 2) Neue Mails holen
+            new_uids = sorted(u for u in uids if u not in known and not self.db.one(
+                "SELECT 1 FROM mails WHERE account=? AND folder=? AND uidvalidity=? AND uid=?",
+                (name, INBOX, validity, u)))
+            for uid, fl, mail in mb.fetch_messages(new_uids):
+                row = self._insert(name, validity, uid, fl, mail)
+                if row:
+                    new_rows.append(row)
+
+        self._classify(new_rows)
+        self._paperless(acc, new_rows)
+        return {"neu": len(new_rows), "im_fenster": len(uids)}
+
+    def _learn_from_sent(self, mb: Mailbox):
+        try:
+            counts = mb.sent_recipients(365)
+        except Exception as err:
+            log.warning("Gesendet-Ordner nicht lesbar: %s", err)
+            return
+        for addr, n in counts.items():
+            # mehrere Konten: der höchste Wert zählt
+            self.db.set_sender(addr, sent_to=max(n, self.db.sender(addr)["sent_to"] or 0))
+        log.info("Aus dem Gesendet-Ordner gelernt: %d Empfänger", len(counts))
+
+    def _insert(self, account, validity, uid, fl, mail) -> dict | None:
+        seen = int("\\Seen" in fl)
+        answered = int("\\Answered" in fl)
+        with self.db.tx() as c:
+            cur = c.execute(
+                """INSERT OR IGNORE INTO mails(account,folder,uidvalidity,uid,message_id,from_addr,from_name,
+                   to_addrs,subject,date,snippet,body,attachments,seen,flagged,answered,created_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (account, INBOX, validity, uid, mail["message_id"], mail["from_addr"], mail["from_name"],
+                 json.dumps(mail["to_addrs"]), mail["subject"], mail["date"], mail["snippet"], mail["body"],
+                 json.dumps(mail["attachments"]), seen, int("\\Flagged" in fl), answered, now()),
+            )
+            if not cur.rowcount:
+                return None
+            mail_id = cur.lastrowid
+        self.db.bump_sender(mail["from_addr"], mail["from_name"], received=1, opened=seen, replied=answered)
+        return self.db.one("SELECT * FROM mails WHERE id=?", (mail_id,))
+
+    def _apply_flags(self, row: dict, fl: set):
+        seen = int("\\Seen" in fl)
+        answered = int("\\Answered" in fl)
+        if seen and not row["seen"]:
+            self.db.bump_sender(row["from_addr"], opened=1)
+        if answered and not row["answered"]:
+            self.db.bump_sender(row["from_addr"], replied=1)
+        if seen != row["seen"] or answered != row["answered"]:
+            self._set(row["id"], seen=seen, answered=answered)
+
+    def _set(self, mail_id: int, **fields):
+        cols = ", ".join(f"{k}=?" for k in fields)
+        with self.db.tx() as c:
+            c.execute(f"UPDATE mails SET {cols} WHERE id=?", (*fields.values(), mail_id))
+
+    # --- Einsortieren ------------------------------------------------------
+    def _classify(self, rows: list[dict]):
+        need_ai = []
+        for row in rows:
+            sender = self.db.sender(row["from_addr"])
+            cat = rule_category(sender)
+            if cat:
+                self._store_class(row, sender, cat, DEFAULT_IMPORTANCE[cat], None, None, "gelernt")
+            elif self.claude.enabled:
+                need_ai.append(row)
+            else:
+                self._store_class(row, sender, "sonstiges", 40, None, None, "ohne KI")
+
+        examples = self.db.query(
+            "SELECT from_addr, subject, new_category FROM corrections ORDER BY id DESC LIMIT 15")
+        for i in range(0, len(need_ai), AI_BATCH):
+            batch = need_ai[i:i + AI_BATCH]
+            mails = [{**r, "attachments": json.loads(r["attachments"] or "[]")} for r in batch]
+            try:
+                result = self.claude.classify(mails, examples)
+            except Exception as err:
+                log.warning("Claude nicht erreichbar: %s", err)
+                result = {}
+            for idx, row in enumerate(batch):
+                sender = self.db.sender(row["from_addr"])
+                res = result.get(idx)
+                if not res:
+                    self._store_class(row, sender, "sonstiges", 40, None, None, "fehler")
+                    continue
+                self.db.add_ai_category(row["from_addr"], res["category"])
+                base = max(res["importance"], 90) if res["mahnung"] else res["importance"]
+                summary = ("Mahnung: " if res["mahnung"] else "") + res["summary"]
+                self._store_class(row, sender, res["category"], base, res["deadline"], summary, "claude")
+
+    def _store_class(self, row, sender, category, base, deadline, summary, by):
+        importance = adjust_importance(base, category, sender)
+        self._set(row["id"], category=category, importance=importance, base_importance=base,
+                  deadline=deadline, summary=summary, classified_by=by)
+        row.update(category=category, importance=importance, deadline=deadline, summary=summary)
+
+    def reclassify_pending(self):
+        rows = self.db.query("SELECT * FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI')")
+        self._classify(rows)
+
+    # --- Paperless ---------------------------------------------------------
+    def _paperless(self, acc: dict, rows: list[dict]):
+        if not self.options.get("paperless_enabled"):
+            return
+        installed = self.db.get("installed_at", now())
+        for row in rows:
+            # Nur Rechnungen, die nach der Installation ankommen, gehen automatisch an Paperless
+            if row.get("category") == "rechnung" and row["date"] >= installed:
+                try:
+                    self.send_to_paperless(row["id"])
+                except Exception as err:
+                    log.warning("Paperless-Ablage fehlgeschlagen: %s", err)
+
+    def send_to_paperless(self, mail_id: int) -> int:
+        row = self.db.one("SELECT * FROM mails WHERE id=?", (mail_id,))
+        if not row or row["paperless_sent"]:
+            return 0
+        attachments = json.loads(row["attachments"] or "[]")
+        if not any(a["name"].lower().endswith(".pdf") or a["type"] == "application/pdf" for a in attachments):
+            return 0
+        target = Path(self.options.get("paperless_consume_dir", "/share/paperless-ngx/consume"))
+        target.mkdir(parents=True, exist_ok=True)
+        with Mailbox(self.account(row["account"])) as mb:
+            mb.select(row["folder"])
+            raw = mb.fetch_full(row["uid"])
+        count = 0
+        prefix = row["date"][:10] + "_" + re.sub(r"[^A-Za-z0-9]+", "-", row["from_name"] or "absender")[:30]
+        for name, data in pdf_attachments(raw):
+            clean = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
+            (target / f"{prefix}_{clean}").write_bytes(data)
+            count += 1
+        if count:
+            self._set(mail_id, paperless_sent=1)
+        return count
+
+    # --- Aktionen aus der Oberfläche ---------------------------------------
+    def action(self, mail_id: int, action: str, value: str | None = None) -> dict:
+        row = self.db.one("SELECT * FROM mails WHERE id=?", (mail_id,))
+        if not row:
+            raise KeyError("Mail nicht gefunden")
+
+        if action == "category":
+            if value not in CATEGORIES:
+                raise ValueError("Unbekannte Kategorie")
+            with self.db.tx() as c:
+                c.execute("INSERT INTO corrections(from_addr,subject,old_category,new_category,created_at) VALUES(?,?,?,?,?)",
+                          (row["from_addr"], row["subject"], row["category"], value, now()))
+            self.db.set_sender(row["from_addr"], user_category=value)
+            sender = self.db.sender(row["from_addr"])
+            imp = adjust_importance(DEFAULT_IMPORTANCE[value], value, sender)
+            with self.db.tx() as c:  # gilt ab sofort für alle Mails dieses Absenders
+                c.execute("UPDATE mails SET category=?, importance=?, base_importance=?, classified_by='du' "
+                          "WHERE from_addr=? AND state='inbox'", (value, imp, DEFAULT_IMPORTANCE[value], row["from_addr"]))
+            return {"ok": True}
+
+        if action == "important":
+            flag = {"ja": 1, "nein": 0}.get(value)
+            self.db.set_sender(row["from_addr"], important=flag)
+            sender = self.db.sender(row["from_addr"])
+            for r in self.db.query("SELECT id, category, base_importance FROM mails WHERE from_addr=? AND state='inbox'",
+                                   (row["from_addr"],)):
+                self._set(r["id"], importance=adjust_importance(r["base_importance"] or 40, r["category"] or "sonstiges", sender))
+            return {"ok": True}
+
+        if action == "paperless":
+            return {"ok": True, "pdfs": self.send_to_paperless(mail_id)}
+
+        with Mailbox(self.account(row["account"])) as mb:
+            folders = mb.folders()
+            mb.select(row["folder"], readonly=False)
+            if action == "read":
+                mb.set_flag(row["uid"], "\\Seen", True)
+                if not row["seen"]:
+                    self.db.bump_sender(row["from_addr"], opened=1)
+                self._set(mail_id, seen=1)
+            elif action == "unread":
+                mb.set_flag(row["uid"], "\\Seen", False)
+                self._set(mail_id, seen=0)
+            elif action in {"archive", "trash", "move"}:
+                dest = {"archive": folders.get("archive"), "trash": folders.get("trash"), "move": value}[action]
+                if not dest:
+                    raise RuntimeError("Zielordner nicht gefunden")
+                mb.move(row["uid"], dest)
+                if not row["seen"]:
+                    self.db.bump_sender(row["from_addr"], ignored=1)
+                self._set(mail_id, state={"archive": "archived", "trash": "trashed", "move": "moved"}[action])
+            else:
+                raise ValueError("Unbekannte Aktion")
+        self.wake_sensors()
+        return {"ok": True}
+
+    def wake_sensors(self):
+        threading.Thread(target=lambda: self.sensors.publish(self.db, self.accounts), daemon=True).start()
+
+    def folders(self, account: str) -> list[dict]:
+        with Mailbox(self.account(account)) as mb:
+            return mb.folder_list()

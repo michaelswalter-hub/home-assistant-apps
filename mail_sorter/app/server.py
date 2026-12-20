@@ -1,0 +1,185 @@
+"""Web-Oberfläche (über Home-Assistant-Ingress) und JSON-API."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from datetime import date
+from pathlib import Path
+
+from flask import Flask, jsonify, request, send_from_directory
+from waitress import serve
+
+from classifier import CATEGORIES, is_auto_important
+from database import Database
+from worker import Worker, load_options
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+DATA_DIR = Path(os.environ.get("MAIL_DATA_DIR", "/data/mail"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+STATIC = Path(__file__).parent / "static"
+
+# Haiku 5.5, Prompts bis 100k Tokens (USD pro Million Tokens)
+PRICE_IN, PRICE_OUT = 0.10, 0.50
+
+db = Database(DATA_DIR / "mail.db")
+worker = Worker(db, load_options())
+app = Flask(__name__, static_folder=None)
+app.json.sort_keys = False  # Kategorien in fester Reihenfolge
+
+
+def public_mail(row: dict, full: bool = False) -> dict:
+    out = {
+        "id": row["id"], "account": row["account"], "from_name": row["from_name"],
+        "from_addr": row["from_addr"], "subject": row["subject"], "date": row["date"],
+        "snippet": row["snippet"], "seen": bool(row["seen"]), "answered": bool(row["answered"]),
+        "category": row["category"] or "sonstiges", "importance": row["importance"],
+        "deadline": row["deadline"], "summary": row["summary"], "classified_by": row["classified_by"],
+        "attachments": json.loads(row["attachments"] or "[]"), "paperless_sent": bool(row["paperless_sent"]),
+    }
+    if full:
+        out["body"] = row["body"]
+        s = db.sender(row["from_addr"])
+        out["sender"] = {
+            "received": s["received"], "opened": s["opened"], "replied": s["replied"],
+            "ignored": s["ignored"], "sent_to": s["sent_to"], "user_category": s["user_category"],
+            "important": s["important"], "auto_important": is_auto_important(s),
+        }
+    return out
+
+
+@app.get("/")
+def index():
+    return send_from_directory(STATIC, "index.html")
+
+
+@app.get("/static/<path:name>")
+def static_files(name):
+    resp = send_from_directory(STATIC, name)
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.get("/api/meta")
+def meta():
+    return jsonify({
+        "categories": CATEGORIES,
+        "accounts": [a["name"] for a in worker.accounts],
+        "ai": worker.claude.enabled,
+    })
+
+
+@app.get("/api/mails")
+def mails():
+    where, params = ["state='inbox'"], []
+    if request.args.get("account"):
+        where.append("account=?")
+        params.append(request.args["account"])
+    if request.args.get("category"):
+        where.append("category=?")
+        params.append(request.args["category"])
+    if request.args.get("unread") == "1":
+        where.append("seen=0")
+    if request.args.get("q"):
+        like = f"%{request.args['q']}%"
+        where.append("(subject LIKE ? OR from_name LIKE ? OR from_addr LIKE ? OR body LIKE ?)")
+        params += [like] * 4
+    order = "date DESC" if request.args.get("sort") == "date" else "seen ASC, importance DESC, date DESC"
+    rows = db.query(f"SELECT * FROM mails WHERE {' AND '.join(where)} ORDER BY {order} LIMIT 500", params)
+    counts = {r["category"] or "sonstiges": r["n"] for r in db.query(
+        "SELECT category, COUNT(*) n FROM mails WHERE state='inbox' AND seen=0 GROUP BY category")}
+    return jsonify({"mails": [public_mail(r) for r in rows], "unread_by_category": counts})
+
+
+@app.get("/api/mails/<int:mail_id>")
+def mail_detail(mail_id):
+    row = db.one("SELECT * FROM mails WHERE id=?", (mail_id,))
+    if not row:
+        return jsonify({"error": "Nicht gefunden"}), 404
+    return jsonify(public_mail(row, full=True))
+
+
+@app.post("/api/mails/<int:mail_id>/action")
+def mail_action(mail_id):
+    body = request.get_json(force=True) or {}
+    try:
+        return jsonify(worker.action(mail_id, body.get("action", ""), body.get("value")))
+    except (KeyError, ValueError) as err:
+        return jsonify({"error": str(err)}), 400
+    except Exception as err:
+        logging.exception("Aktion fehlgeschlagen")
+        return jsonify({"error": f"Aktion fehlgeschlagen: {err}"}), 500
+
+
+@app.get("/api/folders/<account>")
+def folders(account):
+    try:
+        return jsonify(worker.folders(account))
+    except Exception as err:
+        return jsonify({"error": str(err)}), 500
+
+
+@app.post("/api/sync")
+def sync():
+    worker.wake.set()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/reclassify")
+def reclassify():
+    worker.reclassify_pending()
+    return jsonify({"ok": True})
+
+
+@app.get("/api/status")
+def status():
+    month = date.today().strftime("%Y-%m")
+    usage = db.get("usage", {}).get(month, {"input": 0, "output": 0, "calls": 0})
+    cost = usage["input"] / 1e6 * PRICE_IN + usage["output"] / 1e6 * PRICE_OUT
+    learned = db.one("""SELECT COUNT(*) n FROM senders WHERE user_category IS NOT NULL OR important IS NOT NULL
+                        OR replied>=2 OR sent_to>=2""")["n"]
+    by = {r["classified_by"] or "-": r["n"] for r in db.query(
+        "SELECT classified_by, COUNT(*) n FROM mails WHERE state='inbox' GROUP BY classified_by")}
+    return jsonify({
+        "accounts": worker.status, "usage": usage, "cost_usd": round(cost, 4),
+        "learned_senders": learned, "classified_by": by, "mqtt": worker.sensors.client is not None,
+    })
+
+
+@app.get("/api/senders")
+def senders():
+    rows = db.query("""SELECT * FROM senders WHERE received>0 OR sent_to>0
+                       ORDER BY (important=1) DESC, replied+sent_to DESC, received DESC LIMIT 300""")
+    out = []
+    for s in rows:
+        received = s["received"] or 0
+        out.append({
+            "addr": s["addr"], "name": s["name"], "received": received, "opened": s["opened"],
+            "replied": s["replied"], "ignored": s["ignored"], "sent_to": s["sent_to"],
+            "user_category": s["user_category"], "important": s["important"],
+            "auto_important": is_auto_important(s),
+            "read_rate": round((s["opened"] or 0) / received, 2) if received else None,
+        })
+    return jsonify(out)
+
+
+@app.post("/api/senders")
+def update_sender():
+    body = request.get_json(force=True) or {}
+    addr = (body.get("addr") or "").lower()
+    if not addr:
+        return jsonify({"error": "Adresse fehlt"}), 400
+    fields = {}
+    if "important" in body:
+        fields["important"] = {True: 1, False: 0, None: None}.get(body["important"])
+    if "user_category" in body:
+        cat = body["user_category"]
+        fields["user_category"] = cat if cat in CATEGORIES else None
+    db.set_sender(addr, **fields)
+    return jsonify({"ok": True})
+
+
+if __name__ == "__main__":
+    worker.start()
+    serve(app, host="0.0.0.0", port=8099, threads=8)

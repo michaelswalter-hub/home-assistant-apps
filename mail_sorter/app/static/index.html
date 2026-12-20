@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mails</title>
+  <link rel="stylesheet" href="static/styles.css?v=0.1.0">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">HOME ASSISTANT</p>
+      <h1>Meine Mails</h1>
+    </div>
+    <div class="header-actions">
+      <button id="syncButton" class="icon-button" title="Jetzt abrufen" aria-label="Jetzt abrufen">⟳</button>
+      <button id="settingsButton" class="icon-button" title="Status &amp; Gelerntes" aria-label="Status">⚙</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="toolbar">
+      <label class="search">
+        <span>⌕</span>
+        <input id="searchInput" type="search" placeholder="Absender, Betreff oder Text suchen …">
+      </label>
+      <div class="filters">
+        <select id="accountSelect" aria-label="Konto"><option value="">Alle Konten</option></select>
+        <label class="toggle"><input id="unreadToggle" type="checkbox"> Nur ungelesen</label>
+        <select id="sortSelect" aria-label="Sortierung">
+          <option value="importance">Wichtigste zuerst</option>
+          <option value="date">Neueste zuerst</option>
+        </select>
+      </div>
+      <div id="categoryChips" class="chips"></div>
+    </section>
+
+    <div id="notice" class="notice" hidden></div>
+    <section id="mailList" class="mail-list"></section>
+  </main>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close></div>
+    <article class="sheet-panel">
+      <button class="sheet-close icon-button" data-close aria-label="Schließen">✕</button>
+      <div id="sheetContent"></div>
+    </article>
+  </div>
+
+  <script src="static/app.js?v=0.1.0"></script>
+</body>
+</html>
