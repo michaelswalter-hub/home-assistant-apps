@@ -118,3 +118,7 @@ Kochmodus: passende Zutaten werden vor dem jeweiligen Arbeitsschritt angezeigt.
 
 ### 0.5.31
 PWA/iPhone-Unterstützung: Manifest, eigenes App-Icon und Standalone-Meta-Tags. Die Home-Assistant-Anmeldung bleibt unverändert zuständig.
+
+## Mail-Sortierer
+
+Liest Gmail und GMX/Web.de, sortiert Mails mit Claude nach Kategorie und Wichtigkeit, lernt aus deinem Verhalten und legt Rechnungen in Paperless ab. Einrichtung siehe [mail_sorter/README.md](mail_sorter/README.md).
