@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Installation repariert: leere Vorbelegung der Konten war für Home Assistant ungültig
+
 ## 0.1.0
 
 - Mehrere Postfächer per IMAP (Gmail, GMX, Web.de, T-Online, eigenes IMAP)
