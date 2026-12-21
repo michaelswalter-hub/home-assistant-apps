@@ -111,6 +111,7 @@ class Erfasser:
         self.status = {"zustand": "wartet"}
         self.wake = threading.Event()
         self._busy = threading.Lock()
+        self.nach_lauf = None  # Rückruf nach einem Abgleich (Sensor aktualisieren)
 
     # --- Mail-Sortierer ------------------------------------------------------
     def _headers(self) -> dict:
@@ -333,6 +334,8 @@ class Erfasser:
                            "zeit": datetime.now(timezone.utc).isoformat()}
         finally:
             self._busy.release()
+            if self.nach_lauf:
+                self.nach_lauf()
 
     def korrigieren(self):
         """0.1.2: Zahlungszeilen aus vorhandenen Bons entfernen; was dann nicht aufgeht, neu einlesen."""

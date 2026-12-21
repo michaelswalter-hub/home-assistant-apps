@@ -1,5 +1,5 @@
 name: "Kassenbons"
-version: "0.3.0"
+version: "0.4.0"
 slug: "kassenbons"
 description: "Wertet Kassenbons aus deinen Mails aus (EDEKA, REWE): Ausgaben, Warengruppen, Produkte und Preise."
 init: false
@@ -14,6 +14,7 @@ panel_icon: "mdi:receipt-text-outline"
 panel_title: "Kassenbons"
 panel_admin: false
 backup: hot
+homeassistant_api: true
 map:
   - share:ro
 options:

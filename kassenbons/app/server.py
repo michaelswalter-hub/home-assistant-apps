@@ -82,6 +82,12 @@ def laden_filter() -> tuple[str, list]:
     return ("AND b.laden=?", [laden.upper()]) if laden else ("", [])
 
 
+def _sensor_wecken():
+    cb = getattr(erfasser, "nach_lauf", None)
+    if cb:
+        cb()
+
+
 # --- Status ---------------------------------------------------------------------------
 @app.get("/api/status")
 def status():
@@ -272,6 +278,7 @@ def produkt():
 
 @app.post("/api/produkt")
 def produkt_aendern():
+    _sensor_wecken()
     body = request.get_json(force=True) or {}
     key = produkt_key(body.get("key", ""))
     gruppe = body.get("warengruppe")
@@ -342,5 +349,9 @@ def original_bild(bon_id, nr):
 
 
 if __name__ == "__main__":
+    from sensor import Sensor
+    sensor = Sensor(app)
+    erfasser.nach_lauf = sensor.wake.set
+    sensor.start()
     erfasser.start()
     serve(app, host="0.0.0.0", port=8099, threads=6)

@@ -420,4 +420,24 @@ window.addEventListener("resize", () => {
   resizeT = setTimeout(() => document.querySelectorAll("#verlauf, #preisChart").forEach((el) => el._redraw && el._redraw()), 150);
 });
 
+// --- Zurück zum Dashboard (Link mit ?zurueck=/pfad) -----------------------------
+function setupBack() {
+  let target = null;
+  try {
+    const p = new URLSearchParams(window.parent.location.search).get("zurueck");
+    if (p && /^\/[A-Za-z0-9_\-/]*$/.test(p)) target = p;
+  } catch (e) { /* kein Zugriff auf den Rahmen */ }
+  if (!target) return;
+  const b = $("backButton");
+  b.hidden = false;
+  document.body.classList.add("has-back");
+  b.addEventListener("click", () => {
+    try {
+      window.parent.history.pushState(null, "", target);
+      window.parent.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    } catch (e) { window.history.back(); }
+  });
+}
+
+setupBack();
 (async () => { await loadStatus(); render(); })();
