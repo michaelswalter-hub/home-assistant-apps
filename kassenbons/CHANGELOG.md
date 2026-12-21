@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- Produkt-Ansicht: Kaufliste mit Preis je Stück (fett) und Gesamtpreis, Kacheln mit Ø-Preis je Stück
+- Produktliste: aktueller Preis mit Einheit (€/Stk, €/kg)
+
 ## 0.5.2
 
 - Markierung trifft bei mehreren gleichen Artikeln die richtige Zeile (Abgleich über den Zeilenbetrag)
