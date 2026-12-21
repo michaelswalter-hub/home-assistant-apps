@@ -68,11 +68,17 @@ def finden(alle: list[dict], positionen: list[dict], pos_id: int) -> list[dict]:
             p += 3 if t.startswith(name) else 2
         elif name[:8] and name[:8] in t:
             p += 1
-        if any(x in z["text"] for x in preise):
+        betraege = re.findall(r"-?\d+[,.]\d{2}", z["text"])
+        if betraege and betraege[-1].lstrip("-") in preise:  # Zeilenbetrag steht hinten
             p += 2
         return p
 
-    # Gleiche Namen: n-tes Vorkommen dieser Position → n-te passende Zeile
+    # Zuerst Zeilen mit passendem Namen UND Preis; bei gleichen Artikeln zum gleichen Preis das n-te Vorkommen
+    gleich_preis = [p for p in positionen if _norm(p.get("name"))[:18] == name and _preis_text(p.get("preis")) == preise]
+    nr = next(i for i, p in enumerate(gleich_preis) if p["id"] == pos_id)
+    kandidaten = [i for i, z in enumerate(alle) if punkte(z) >= 4]
+    if kandidaten:
+        return _mit_menge(alle, kandidaten[min(nr, len(kandidaten) - 1)], ziel)
     gleiche = [p for p in positionen if _norm(p.get("name"))[:18] == name]
     nr = next(i for i, p in enumerate(gleiche) if p["id"] == pos_id)
     kandidaten = [i for i, z in enumerate(alle) if punkte(z) >= 3]
@@ -80,7 +86,10 @@ def finden(alle: list[dict], positionen: list[dict], pos_id: int) -> list[dict]:
         kandidaten = [i for i, z in enumerate(alle) if punkte(z) >= 2]
     if not kandidaten:
         return []
-    i = kandidaten[min(nr, len(kandidaten) - 1)]
+    return _mit_menge(alle, kandidaten[min(nr, len(kandidaten) - 1)], ziel)
+
+
+def _mit_menge(alle: list[dict], i: int, ziel: dict) -> list[dict]:
     treffer = [alle[i]]
     # Mengenzeile („2 x 0,89“, „0,512 kg x …“) direkt darüber oder darunter mit markieren
     if (ziel.get("menge") or 1) != 1:
@@ -90,3 +99,30 @@ def finden(alle: list[dict], positionen: list[dict], pos_id: int) -> list[dict]:
                 treffer.append(alle[j])
                 break
     return [{k: round(v, 4) if isinstance(v, float) else v for k, v in z.items()} for z in treffer]
+
+
+def fehlende_doppelte(alle: list[dict], positionen: list[dict], summe: float | None) -> list[dict]:
+    """Steht ein Artikel öfter auf dem Bon als erfasst (z. B. zwei gleiche Zeilen „… x 4  11,96“)
+    und gleicht genau das die Differenz zur Summe aus, liefert dies die fehlenden Positionen."""
+    if summe is None:
+        return []
+    diff = round(float(summe) - sum(float(p.get("preis") or 0) for p in positionen), 2)
+    if diff <= 0.009:
+        return []
+    fehlend = []
+    gesehen = set()
+    for p in positionen:
+        name, preise = _norm(p.get("name"))[:18], _preis_text(p.get("preis"))
+        if not name or not preise or (name, frozenset(preise)) in gesehen:
+            continue
+        gesehen.add((name, frozenset(preise)))
+        auf_bon = 0
+        for z in alle:
+            betraege = re.findall(r"-?\d+[,.]\d{2}", z["text"])
+            if name in _norm(z["text"]) and betraege and betraege[-1].lstrip("-") in preise:
+                auf_bon += 1
+        erfasst = sum(1 for q in positionen if _norm(q.get("name"))[:18] == name and _preis_text(q.get("preis")) == preise)
+        fehlend += [p] * max(0, auf_bon - erfasst)
+    if fehlend and abs(round(sum(float(p["preis"]) for p in fehlend), 2) - diff) <= 0.01:
+        return fehlend
+    return []

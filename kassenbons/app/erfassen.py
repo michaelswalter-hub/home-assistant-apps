@@ -35,6 +35,7 @@ Regeln:
 - produkt: verständlicher, einheitlicher Produktname ohne Abkürzungen und ohne Menge/Preis, z. B. „BIO BANANEN“ → „Bio Bananen“, „MILCH 3,5% 1L“ → „Frische Milch 3,5 %“. Gleiche Produkte immer gleich benennen.
 - warengruppe: genau eine aus der Liste. Rabatt- und Pfandzeilen: "Sonstiges".
 - KEINE Positionen für Zahlungszeilen: Zahlart (EdekaApp, App-Zahlung, Bar, EC-Karte, girocard, Kreditkarte, PayPal, Gutscheinkarte), „Gegeben“, „Rückgeld“, „Zwischensumme“, „Summe“, MwSt-Aufstellung, Payback-Punktestand.
+- Steht dieselbe Zeile mehrmals auf dem Bon (auch direkt untereinander), wurde der Artikel mehrmals gekauft: jede dieser Zeilen als eigene Position erfassen.
 - Wirklich JEDE Artikelzeile erfassen, auch bei langen Bons über mehrere Seiten. Die Positionen müssen zusammen die Summe ergeben.
 - summe = zu zahlender Gesamtbetrag (SUMME / ZU ZAHLEN), nicht MwSt-Zeilen, nicht „gegeben“ oder „Rückgeld“.
 - datum YYYY-MM-DD, uhrzeit HH:MM vom Bon; laden z. B. "EDEKA" oder "REWE"; filiale = Markt/Ort, falls erkennbar.

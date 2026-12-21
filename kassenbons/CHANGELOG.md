@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- Markierung trifft bei mehreren gleichen Artikeln die richtige Zeile (Abgleich über den Zeilenbetrag)
+- Bons mit ⚠: doppelt gedruckte Zeilen, die beim Lesen nur einmal übernommen wurden, werden nachgetragen, wenn damit die Summe genau aufgeht
+- KI-Anweisung: gleiche Zeilen mehrfach erfassen
+
 ## 0.5.1
 
 - Original-Beleg markiert den gewählten Artikel gelb (aus der Kaufliste eines Produkts oder per Tipp auf eine Position im Bon); Mengenzeilen wie „2 x 1,09“ werden mit markiert
