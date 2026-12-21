@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- „An Paperless“ gibt es jetzt bei jeder Mail: ohne PDF-Anhang geht die Mail selbst (.eml) in den Paperless-Eingang, Paperless macht daraus mit Tika/Gotenberg ein PDF
+- Dateien landen erst vollständig im Eingang (temporärer Name, dann umbenennen)
+
 ## 0.7.0
 
 - Beleg-Schnittstelle für die Kassenbon-App: Bons mit PDF im ganzen Postfach finden und abrufen
