@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- „‹ Zurück“-Knopf, wenn die App aus einem Dashboard geöffnet wird (Link mit `?zurueck=/pfad`)
+
 ## 0.5.1
 
 - Neuer Schalter pro Kategorie „Fristen beachten“ (aus bei Werbung, Newsletter, Systemmeldungen)
