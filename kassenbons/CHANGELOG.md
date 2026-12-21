@@ -6,6 +6,7 @@
 - Vor dem Speichern prüfen und korrigieren: Positionen, Preise, Warengruppen, Summen-Abgleich, Hinweis auf doppelte Bons
 - Lange Bons: mehrere Fotos möglich, hohe Fotos werden für die KI in überlappende Teile zerlegt
 - Fotos werden als Beleg gespeichert; fotografierte Bons lassen sich wieder löschen
+- Beleg-Vorschau und Seite werden nicht mehr im Handy zwischengespeichert (keine alten, leeren Bilder mehr)
 - Link mit `?foto=1` öffnet direkt die Aufnahme (für Dashboards)
 
 ## 0.4.1

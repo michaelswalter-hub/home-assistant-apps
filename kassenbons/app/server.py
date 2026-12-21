@@ -47,7 +47,9 @@ def guard():
 
 @app.get("/")
 def index():
-    return send_from_directory(STATIC, "index.html")
+    resp = send_from_directory(STATIC, "index.html")
+    resp.headers["Cache-Control"] = "no-cache"  # neue Versionen sofort laden
+    return resp
 
 
 @app.get("/static/<path:name>")
@@ -390,7 +392,7 @@ def original_bild(bon_id, nr):
         subprocess.run(["pdftoppm", "-png", "-r", "150", "-f", str(nr), "-l", str(nr), "-singlefile", str(pfad), ziel],
                        check=True, timeout=60)
     resp = send_file(bild, mimetype="image/png")
-    resp.headers["Cache-Control"] = "max-age=86400"
+    resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
