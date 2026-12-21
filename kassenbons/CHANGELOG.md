@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Original-Kassenbon als Bild im Popup (Tipp auf einen Kauf oder „Original-Beleg“ beim Bon), PDF zum Herunterladen
+
 ## 0.2.0
 
 - Ausgaben-Diagramm nach Warengruppen gestapelt (7 größte Gruppen farbig, Rest grau), mit Legende und Aufteilung im Tooltip

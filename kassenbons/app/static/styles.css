@@ -154,3 +154,22 @@ tr.neg td { color: var(--down); }
 .tip-rows div { display: grid; grid-template-columns: 10px 1fr auto; gap: 6px; align-items: center; font-size: 12.5px; }
 .tip-rows b { font-variant-numeric: tabular-nums; }
 .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 7px; vertical-align: 0; }
+
+/* --- Original-Beleg ------------------------------------------------------ */
+tr.klickbar { cursor: pointer; }
+tr.klickbar:hover td { background: var(--surface-2); }
+.beleg-icon { font-size: 12px; opacity: .6; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.btn { padding: 9px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 14px; font-weight: 600; }
+.beleg { position: fixed; inset: 0; z-index: 35; }
+.beleg-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
+.beleg-panel {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100% - 20px));
+  max-height: calc(100% - 30px); display: flex; flex-direction: column; background: var(--surface); border-radius: 16px; overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.beleg-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--border); }
+.beleg-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.beleg-inhalt { overflow-y: auto; background: #fff; padding: 8px; display: grid; gap: 8px; justify-items: center; }
+.beleg-inhalt img { width: 100%; max-width: 420px; height: auto; display: block; }
+.beleg-inhalt .empty, .beleg-inhalt .status { color: #333; }

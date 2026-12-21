@@ -46,6 +46,10 @@ class Store:
         self._c.row_factory = sqlite3.Row
         self._c.execute("PRAGMA journal_mode=WAL")
         self._c.executescript(SCHEMA)
+        cols = {r[1] for r in self._c.execute("PRAGMA table_info(bons)")}
+        for col, typ in (("beleg_account", "TEXT"), ("beleg_folder", "TEXT"), ("beleg_uid", "INTEGER")):
+            if col not in cols:
+                self._c.execute(f"ALTER TABLE bons ADD COLUMN {col} {typ}")
         self._c.commit()
 
     @contextmanager

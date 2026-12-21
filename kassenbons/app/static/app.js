@@ -325,8 +325,8 @@ async function openProdukt(key) {
     <div class="meta"><button class="pill" data-gruppe-edit="${esc(key)}" data-name="${esc(p.info.name)}" data-current="${esc(p.info.warengruppe)}">${esc(p.info.warengruppe)}</button>
       · ${k.length}× gekauft · ${eur(gesamt)} insgesamt</div>
     <div class="card"><h2>Preis pro ${k[0] && k[0].einheit === "kg" ? "kg" : "Stück"}</h2>${pts.length > 1 ? `<div id="preisChart"></div>` : `<p class="note">Erst ein Kauf – Verlauf folgt.</p>`}</div>
-    <div class="card"><h2>Käufe</h2><table><tr><th>Datum</th><th>Laden</th><th class="n">Menge</th><th class="n">Preis</th></tr>
-    ${k.slice().reverse().map((x) => `<tr><td>${datum(x.datum)}</td><td>${esc(x.laden)}</td><td class="n">${x.menge.toLocaleString("de-DE")} ${esc(x.einheit)}</td><td class="n">${eur(x.preis)}</td></tr>`).join("")}</table></div>`);
+    <div class="card"><h2>Käufe</h2><p class="note" style="margin:-4px 0 8px">Tippe auf einen Kauf für den Original-Beleg.</p><table><tr><th>Datum</th><th>Laden</th><th class="n">Menge</th><th class="n">Preis</th></tr>
+    ${k.slice().reverse().map((x) => `<tr class="klickbar" data-beleg="${x.bon_id}" data-titel="${esc(x.laden)} · ${datum(x.datum)}" title="Original-Beleg anzeigen"><td>${datum(x.datum)} <span class="beleg-icon">🧾</span></td><td>${esc(x.laden)}</td><td class="n">${x.menge.toLocaleString("de-DE")} ${esc(x.einheit)}</td><td class="n">${eur(x.preis)}</td></tr>`).join("")}</table></div>`);
   if (pts.length > 1) lineChart($("preisChart"), pts);
 }
 
@@ -334,6 +334,7 @@ async function openBon(id) {
   const b = await get(`bons/${id}`);
   openSheet(`<h2>${esc(b.laden)} · ${eur(b.summe)}</h2>
     <div class="meta">${datum(b.datum)}${b.uhrzeit ? ", " + esc(b.uhrzeit) + " Uhr" : ""}${b.filiale ? " · " + esc(b.filiale) : ""} · ${esc(b.pdf_name || "")}</div>
+    <div class="actions"><button class="btn" data-beleg="${b.id}" data-titel="${esc(b.laden)} · ${datum(b.datum)}">🧾 Original-Beleg anzeigen</button></div>
     ${b.pruefen ? `<div class="status error">Die Positionen ergeben ${eur(b.positionen_summe)}, der Bon sagt ${eur(b.summe)}. Vermutlich wurde eine Zeile nicht richtig gelesen.</div>` : ""}
     <div class="card"><table><tr><th>Artikel</th><th>Gruppe</th><th class="n">Preis</th></tr>
     ${b.positionen.map((p) => `<tr class="${p.preis < 0 ? "neg" : ""}"><td>${esc(p.produkt || p.name)}${p.menge !== 1 ? `<br><small class="note">${p.menge.toLocaleString("de-DE")} ${esc(p.einheit)} × ${eur(p.einzelpreis)}</small>` : ""}</td>
@@ -360,8 +361,27 @@ function gruppePicker(key, name, current) {
   };
 }
 
+// --- Original-Beleg -------------------------------------------------------------------
+async function openBeleg(id, titel) {
+  $("belegTitel").textContent = titel || "Original-Beleg";
+  $("belegPdf").href = api(`bons/${id}/original.pdf`);
+  $("belegInhalt").innerHTML = `<div class="empty">Beleg wird geladen …</div>`;
+  $("beleg").hidden = false;
+  try {
+    const info = await get(`bons/${id}/original`);
+    $("belegInhalt").innerHTML = Array.from({ length: info.seiten }, (_, i) =>
+      `<img src="${api(`bons/${id}/seite/${i + 1}.png`)}" alt="Seite ${i + 1}" loading="lazy">`).join("");
+  } catch (err) {
+    $("belegInhalt").innerHTML = `<div class="status error">${esc(err.message)}</div>`;
+  }
+}
+function closeBeleg() { $("beleg").hidden = true; }
+
 // --- Ereignisse ----------------------------------------------------------------------
 document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-belegclose]")) { closeBeleg(); return; }
+  const bl = e.target.closest("[data-beleg]");
+  if (bl) { openBeleg(bl.dataset.beleg, bl.dataset.titel); return; }
   const ge = e.target.closest("[data-gruppe-edit]");
   if (ge) { e.stopPropagation(); gruppePicker(ge.dataset.gruppeEdit, ge.dataset.name, ge.dataset.current); return; }
   const tab = e.target.closest(".tab");
