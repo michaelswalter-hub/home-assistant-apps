@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Sensor `sensor.kassenbons_monat` für Dashboards (Monatssumme, Vergleich, Verlauf, Warengruppen mit Farben, letzte Einkäufe, Top-Produkte)
+- „‹ Zurück“-Knopf, wenn die App aus einem Dashboard geöffnet wird (`?zurueck=/pfad`)
+
 ## 0.3.0
 
 - Original-Kassenbon als Bild im Popup (Tipp auf einen Kauf oder „Original-Beleg“ beim Bon), PDF zum Herunterladen
