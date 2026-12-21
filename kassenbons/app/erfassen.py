@@ -7,6 +7,7 @@ import logging
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -215,9 +216,14 @@ class Erfasser:
             bekannt = {r["message_id"] for r in self.store.q("SELECT message_id FROM gesehen WHERE ergebnis IN ('bon','kein_bon')")}
             neu = [b for b in belege if b.get("message_id") and b["message_id"] not in bekannt]
             neu.sort(key=lambda b: b.get("date") or "", reverse=True)  # neueste zuerst
-            total, fertig, fehler = len(neu), 0, 0
-            for b in neu:
-                self.status = {"zustand": "liest", "fertig": fertig, "gesamt": total, "fehler": fehler}
+            total = len(neu)
+            zaehler = {"fertig": 0, "fehler": 0}
+            lock = threading.Lock()
+            abbruch = threading.Event()
+
+            def eins(b):
+                if abbruch.is_set():
+                    return
                 try:
                     erfasst = False
                     for name, data in self._pdfs(b):
@@ -231,12 +237,23 @@ class Erfasser:
                             break
                     self._merken(b["message_id"], "bon" if erfasst else "kein_bon")
                 except Exception as err:
-                    fehler += 1
+                    with lock:
+                        zaehler["fehler"] += 1
                     log.warning("Bon %s: %s", b.get("subject"), err)
                     self._merken(b["message_id"], f"fehler: {str(err)[:150]}")
-                    if "Schlüssel" in str(err) or "API" in str(err) and "401" in str(err):
-                        raise
-                fertig += 1
+                    if "Schlüssel" in str(err) or "401" in str(err):
+                        abbruch.set()
+                with lock:
+                    zaehler["fertig"] += 1
+                    self.status = {"zustand": "liest", "fertig": zaehler["fertig"], "gesamt": total,
+                                   "fehler": zaehler["fehler"]}
+
+            self.status = {"zustand": "liest", "fertig": 0, "gesamt": total, "fehler": 0}
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                list(pool.map(eins, neu))
+            if abbruch.is_set():
+                raise RuntimeError("Abgebrochen: Claude-API-Schlüssel fehlt oder ist ungültig")
+            fertig, fehler = zaehler["fertig"], zaehler["fehler"]
             self.status = {"zustand": "ok", "zeit": datetime.now(timezone.utc).isoformat(), "neu": fertig - fehler,
                            "fehler": fehler, "gefunden": len(belege)}
         except Exception as err:
