@@ -156,7 +156,8 @@ class Erfasser:
             cur = c.execute(
                 "INSERT INTO bons(message_id,laden,filiale,datum,uhrzeit,summe,positionen_summe,pruefen,pdf_name,erfasst) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (beleg["message_id"], (bon.get("laden") or "").strip().upper() or "?", bon.get("filiale"), datum,
+                (beleg["message_id"], beleg.get("_laden") or (bon.get("laden") or "").strip().upper() or "?",
+                 self._filiale(bon, beleg), datum,
                  bon.get("uhrzeit"), summe, pos_summe, int(abs(summe - pos_summe) > 0.05), pdf_name,
                  datetime.now(timezone.utc).isoformat()))
             bon_id = cur.lastrowid
@@ -177,6 +178,14 @@ class Erfasser:
                            p.get("einheit") or "stk", ep, preis, art))
         return bon_id
 
+    @staticmethod
+    def _filiale(bon: dict, beleg: dict) -> str | None:
+        betreiber = (bon.get("laden") or "").strip()
+        ort = (bon.get("filiale") or "").strip()
+        if betreiber and beleg.get("_laden") and betreiber.upper() != beleg["_laden"]:
+            return ", ".join(x for x in (betreiber, ort) if x)
+        return ort or None
+
     def _merken(self, message_id: str, ergebnis: str):
         with self.store.tx() as c:
             c.execute("INSERT INTO gesehen(message_id,ergebnis,zeit) VALUES(?,?,?) "
@@ -191,7 +200,18 @@ class Erfasser:
             self.status = {"zustand": "sucht", "seit": datetime.now(timezone.utc).isoformat()}
             belege = []
             for laden in self.laeden:
-                belege += self._belege(laden)
+                gefunden = self._belege(laden)
+                for b in gefunden:
+                    b["_laden"] = laden.upper()
+                belege += gefunden
+                # Laden immer aus der Suche (auf dem Bon steht oft der Betreiber, z. B. „Lehmann Lebensmittel KG“)
+                ids = [b["message_id"] for b in gefunden if b.get("message_id")]
+                with self.store.tx() as c:
+                    for i in range(0, len(ids), 500):
+                        chunk = ids[i:i + 500]
+                        c.execute(f"UPDATE bons SET filiale=TRIM(COALESCE(laden,'') || ', ' || COALESCE(filiale,''), ', '), laden=? "
+                                  f"WHERE laden<>? AND message_id IN ({','.join('?' * len(chunk))})",
+                                  (laden.upper(), laden.upper(), *chunk))
             bekannt = {r["message_id"] for r in self.store.q("SELECT message_id FROM gesehen WHERE ergebnis IN ('bon','kein_bon')")}
             neu = [b for b in belege if b.get("message_id") and b["message_id"] not in bekannt]
             neu.sort(key=lambda b: b.get("date") or "", reverse=True)  # neueste zuerst
