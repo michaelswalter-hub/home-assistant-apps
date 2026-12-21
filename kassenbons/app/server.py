@@ -15,7 +15,7 @@ from waitress import serve
 
 from erfassen import Erfasser, produkt_key
 from foto import LAEDEN, FotoBons
-from markierung import finden, zeilen
+from markierung import fehlende_doppelte, finden, zeilen
 from store import WARENGRUPPEN, Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -91,6 +91,29 @@ def _sensor_wecken():
     cb = getattr(erfasser, "nach_lauf", None)
     if cb:
         cb()
+
+
+def doppelte_ergaenzen():
+    """Bons mit ⚠: doppelt gedruckte Zeilen, die die KI nur einmal übernommen hat, nachtragen."""
+    for b in store.q("SELECT id, summe, message_id FROM bons WHERE pruefen=1"):
+        if str(b["message_id"]).startswith("foto:"):
+            continue
+        try:
+            pos = store.q("SELECT * FROM positionen WHERE bon_id=? ORDER BY id", (b["id"],))
+            neu = fehlende_doppelte(zeilen(erfasser.original(b["id"])), pos, b["summe"])
+        except Exception as err:
+            logging.info("Bon %s nicht ergänzt: %s", b["id"], err)
+            continue
+        if not neu:
+            continue
+        with store.tx() as c:
+            for p in neu:
+                c.execute("INSERT INTO positionen(bon_id,name,produkt,produkt_key,menge,einheit,einzelpreis,preis,art) "
+                          "VALUES(?,?,?,?,?,?,?,?,?)", (b["id"], p["name"], p["produkt"], p["produkt_key"], p["menge"],
+                                                         p["einheit"], p["einzelpreis"], p["preis"], p["art"]))
+            c.execute("UPDATE bons SET positionen_summe=(SELECT ROUND(SUM(preis),2) FROM positionen WHERE bon_id=?), "
+                      "pruefen=0 WHERE id=?", (b["id"], b["id"]))
+        logging.info("Bon %s: %d doppelte Zeile(n) nachgetragen", b["id"], len(neu))
 
 
 # --- Status ---------------------------------------------------------------------------
@@ -415,7 +438,14 @@ def original_bild(bon_id, nr):
 if __name__ == "__main__":
     from sensor import Sensor
     sensor = Sensor(app)
-    erfasser.nach_lauf = sensor.wake.set
+
+    def nach_lauf():
+        try:
+            doppelte_ergaenzen()
+        except Exception:
+            logging.exception("Ergänzen fehlgeschlagen")
+        sensor.wake.set()
+    erfasser.nach_lauf = nach_lauf
     sensor.start()
     erfasser.start()
     serve(app, host="0.0.0.0", port=8099, threads=6)
