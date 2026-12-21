@@ -1,5 +1,5 @@
 name: "Mail-Sortierer"
-version: "0.5.0"
+version: "0.5.1"
 slug: "mail_sorter"
 description: "Liest mehrere Postfächer, sortiert Mails mit Claude nach Kategorie und Wichtigkeit und lernt aus deinem Verhalten."
 init: false

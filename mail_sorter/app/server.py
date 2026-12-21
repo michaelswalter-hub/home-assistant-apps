@@ -39,7 +39,8 @@ def public_mail(row: dict, full: bool = False) -> dict:
         "from_addr": row["from_addr"], "subject": row["subject"], "date": row["date"],
         "snippet": row["snippet"], "seen": bool(row["seen"]), "answered": bool(row["answered"]),
         "category": row["category"] or "sonstiges", "importance": row["importance"],
-        "deadline": row["deadline"], "summary": row["summary"], "classified_by": row["classified_by"],
+        "deadline": row["deadline"] if (row["category"] or "sonstiges") in categories.store.fristen() else None,
+        "summary": row["summary"], "classified_by": row["classified_by"],
         "attachments": json.loads(row["attachments"] or "[]"), "paperless_sent": bool(row["paperless_sent"]),
         "flagged": bool(row["flagged"]),
     }
@@ -153,7 +154,7 @@ def save_category():
         return jsonify({"error": str(err)}), 400
     if body.get("key") and any(k in body for k in ("importance", "auto_read")):
         threading.Thread(target=worker.apply_category_settings, args=(cat["key"],), daemon=True).start()
-    elif any(k in body for k in ("label", "color", "auswahl")):
+    elif any(k in body for k in ("label", "color", "auswahl", "fristen")):
         worker.wake_sensors()
     return jsonify(cat)
 

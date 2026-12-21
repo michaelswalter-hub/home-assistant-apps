@@ -27,6 +27,7 @@ DEFAULTS = [
      "desc": "alles andere"},
 ]
 FALLBACK = "sonstiges"
+NO_DEADLINE = {"newsletter", "werbung", "system"}  # Standard: Fristen hier ignorieren
 # Bei diesen Kategorien reicht der Absender – der Inhalt ändert wenig.
 SENDER_ONLY = {"newsletter", "werbung", "konto", "versand", "sonstiges"}
 
@@ -47,7 +48,10 @@ class CategoryStore:
 
     # --- Lesen --------------------------------------------------------------
     def all(self) -> list[dict]:
-        return self.db.get("categories") or []
+        cats = self.db.get("categories") or []
+        for c in cats:
+            c.setdefault("fristen", c["key"] not in NO_DEADLINE)
+        return cats
 
     def keys(self) -> list[str]:
         return [c["key"] for c in self.all()]
@@ -64,6 +68,10 @@ class CategoryStore:
     def importance(self, key: str) -> int:
         c = self.get(key)
         return int(c.get("importance", 40)) if c else 35
+
+    def fristen(self) -> list[str]:
+        """Kategorien, deren Fristen zählen (Werbe-Aktionen „nur bis …“ zählen nicht)."""
+        return [c["key"] for c in self.all() if c.get("fristen", c["key"] not in NO_DEADLINE)]
 
     def auto_read(self) -> list[str]:
         return [c["key"] for c in self.all() if c.get("auto_read")]
@@ -93,7 +101,7 @@ class CategoryStore:
                 while any(c["key"] == key for c in cats):
                     key, n = f"{base}_{n}", n + 1
                 cat = {"key": key, "label": label, "color": "#6366f1", "importance": 40,
-                       "auswahl": True, "auto_read": False, "builtin": False, "desc": ""}
+                       "auswahl": True, "auto_read": False, "fristen": True, "builtin": False, "desc": ""}
                 cats.insert(max(0, len(cats) - 1), cat)  # vor „Sonstiges“
             if label:
                 cat["label"] = label
@@ -103,7 +111,7 @@ class CategoryStore:
                 cat["desc"] = str(data["desc"] or "").strip()[:400]
             if "importance" in data:
                 cat["importance"] = max(0, min(100, int(data["importance"])))
-            for flag in ("auswahl", "auto_read"):
+            for flag in ("auswahl", "auto_read", "fristen"):
                 if flag in data:
                     cat[flag] = bool(data[flag])
             self.db.set("categories", cats)

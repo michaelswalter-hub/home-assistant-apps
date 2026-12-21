@@ -51,10 +51,13 @@ class Sensors:
             log.warning("Sensoren konnten nicht gemeldet werden: %s", err)
 
     def _publish(self, db, accounts: list[dict]):
+        import categories
+        fristen = set(categories.store.fristen())
+
         def short(rows, n=8):
             return [
                 {"id": r["id"], "von": r["from_name"] or r["from_addr"], "betreff": r["subject"],
-                 "kategorie": r["category"], "frist": r["deadline"], "info": r["summary"] or r["snippet"],
+                 "kategorie": r["category"], "frist": r["deadline"] if r["category"] in fristen else None, "info": r["summary"] or r["snippet"],
                  "datum": r["date"], "wichtig": bool(r["flagged"])}
                 for r in rows[:n]
             ]
@@ -76,9 +79,10 @@ class Sensors:
         self._send("sensor.mail_rechnungen", len(invoices), {
             **common, "friendly_name": "Neue Rechnungen", "icon": "mdi:receipt-text", "mails": short(invoices)})
 
+        keys = sorted(fristen) or ["-"]
         deadlines = db.query(
-            "SELECT * FROM mails WHERE state='inbox' AND deadline>=? ORDER BY deadline ASC",
-            (date.today().isoformat(),))
+            f"SELECT * FROM mails WHERE state='inbox' AND deadline>=? AND category IN ({','.join('?' * len(keys))}) "
+            "ORDER BY deadline ASC", (date.today().isoformat(), *keys))
         self._send("sensor.mail_naechste_frist", deadlines[0]["deadline"] if deadlines else None, {
             "friendly_name": "Nächste Mail-Frist", "icon": "mdi:calendar-alert", "device_class": "date",
             "mails": short(deadlines)})
