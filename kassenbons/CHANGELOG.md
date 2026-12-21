@@ -3,6 +3,8 @@
 ## 0.3.0
 
 - Original-Kassenbon als Bild im Popup (Tipp auf einen Kauf oder „Original-Beleg“ beim Bon), PDF zum Herunterladen
+- Produktdetail zeigt gewählten Zeitraum und Gesamtzeit nebeneinander; Käufe außerhalb des Zeitraums blass
+- Stückzahl zusätzlich zur Zahl der Einkäufe (z. B. „1× gekauft · 2 Stück“)
 
 ## 0.2.0
 

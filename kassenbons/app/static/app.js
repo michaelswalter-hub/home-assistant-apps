@@ -286,7 +286,7 @@ async function renderProdukte() {
     const trend = a === null || a === undefined ? "" : `<span class="${a > 0 ? "up" : a < 0 ? "down" : ""}">${a > 0 ? "▲" : a < 0 ? "▼" : "="} ${pct(a)}</span>`;
     return `<div class="row" data-key="${esc(p.key)}">
       <span class="name">${esc(p.name)}</span><span class="val">${eur(p.summe)}</span>
-      <span class="sub"><button class="pill" data-gruppe-edit="${esc(p.key)}" data-name="${esc(p.name)}" data-current="${esc(p.gruppe)}">${esc(p.gruppe)}</button> · ${p.kaeufe}× gekauft</span>
+      <span class="sub"><button class="pill" data-gruppe-edit="${esc(p.key)}" data-name="${esc(p.name)}" data-current="${esc(p.gruppe)}">${esc(p.gruppe)}</button> · ${p.kaeufe}× gekauft${p.menge && Math.abs(p.menge - p.kaeufe) > 0.001 ? ` · ${p.menge.toLocaleString("de-DE")} ${p.einheit === "kg" ? "kg" : "Stück"}` : ""}</span>
       <span class="sub2">${p.preis_aktuell ? eur(p.preis_aktuell) : ""} ${trend}</span></div>`;
   }).join("") : `<div class="empty">Keine Produkte gefunden.</div>`;
 }
@@ -318,15 +318,21 @@ function openSheet(html) { $("sheetContent").innerHTML = html; $("sheet").hidden
 function closeSheet() { $("sheet").hidden = true; hideTip(); }
 
 async function openProdukt(key) {
-  const p = await get(`produkt?key=${encodeURIComponent(key)}`);
+  const p = await get(`produkt?${params({ key })}`);
   const k = p.kaeufe, pts = k.filter((x) => x.einzelpreis).map((x) => ({ d: x.datum, v: x.einzelpreis, extra: `${x.laden}${x.menge !== 1 ? `, ${x.menge.toLocaleString("de-DE")} ${x.einheit}` : ""}` }));
-  const gesamt = k.reduce((a, x) => a + x.preis, 0);
+  const z = p.zeitraum, g = p.gesamt;
+  const stueck = (x) => (x.menge && Math.abs(x.menge - x.kaeufe) > 0.001) ? ` · ${x.menge.toLocaleString("de-DE")} ${k[0] && k[0].einheit === "kg" ? "kg" : "Stück"}` : "";
+  const zname = state.zeitraumVonBis ? `${datum(z.von)} – ${datum(z.bis)}` : (ZEITRAEUME.find((x) => x[0] === state.zeitraum) || ["", "Zeitraum"])[1];
   openSheet(`<h2>${esc(p.info.name)}</h2>
     <div class="meta"><button class="pill" data-gruppe-edit="${esc(key)}" data-name="${esc(p.info.name)}" data-current="${esc(p.info.warengruppe)}">${esc(p.info.warengruppe)}</button>
-      · ${k.length}× gekauft · ${eur(gesamt)} insgesamt</div>
+</div>
+    <div class="kpis two">
+      <div class="kpi"><span>${esc(zname)}</span><b>${eur(z.summe)}</b><small>${z.kaeufe}× gekauft${stueck(z)}</small></div>
+      <div class="kpi"><span>Seit ${g.seit ? datum(g.seit) : "–"}</span><b>${eur(g.summe)}</b><small>${g.kaeufe}× gekauft${stueck(g)}</small></div>
+    </div>
     <div class="card"><h2>Preis pro ${k[0] && k[0].einheit === "kg" ? "kg" : "Stück"}</h2>${pts.length > 1 ? `<div id="preisChart"></div>` : `<p class="note">Erst ein Kauf – Verlauf folgt.</p>`}</div>
-    <div class="card"><h2>Käufe</h2><p class="note" style="margin:-4px 0 8px">Tippe auf einen Kauf für den Original-Beleg.</p><table><tr><th>Datum</th><th>Laden</th><th class="n">Menge</th><th class="n">Preis</th></tr>
-    ${k.slice().reverse().map((x) => `<tr class="klickbar" data-beleg="${x.bon_id}" data-titel="${esc(x.laden)} · ${datum(x.datum)}" title="Original-Beleg anzeigen"><td>${datum(x.datum)} <span class="beleg-icon">🧾</span></td><td>${esc(x.laden)}</td><td class="n">${x.menge.toLocaleString("de-DE")} ${esc(x.einheit)}</td><td class="n">${eur(x.preis)}</td></tr>`).join("")}</table></div>`);
+    <div class="card"><h2>Käufe</h2><p class="note" style="margin:-4px 0 8px">Blass: außerhalb des gewählten Zeitraums. Tippe auf einen Kauf für den Original-Beleg.</p><table><tr><th>Datum</th><th>Laden</th><th class="n">Menge</th><th class="n">Preis</th></tr>
+    ${k.slice().reverse().map((x) => `<tr class="klickbar${x.im_zeitraum ? "" : " alt"}" data-beleg="${x.bon_id}" data-titel="${esc(x.laden)} · ${datum(x.datum)}" title="Original-Beleg anzeigen"><td>${datum(x.datum)} <span class="beleg-icon">🧾</span></td><td>${esc(x.laden)}</td><td class="n">${x.menge.toLocaleString("de-DE")} ${esc(x.einheit)}</td><td class="n">${eur(x.preis)}</td></tr>`).join("")}</table></div>`);
   if (pts.length > 1) lineChart($("preisChart"), pts);
 }
 

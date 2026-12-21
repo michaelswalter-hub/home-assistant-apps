@@ -173,3 +173,5 @@ tr.klickbar:hover td { background: var(--surface-2); }
 .beleg-inhalt { overflow-y: auto; background: #fff; padding: 8px; display: grid; gap: 8px; justify-items: center; }
 .beleg-inhalt img { width: 100%; max-width: 420px; height: auto; display: block; }
 .beleg-inhalt .empty, .beleg-inhalt .status { color: #333; }
+.kpis.two { grid-template-columns: 1fr 1fr; }
+tr.alt td { opacity: .5; }
