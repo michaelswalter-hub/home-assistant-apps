@@ -43,6 +43,7 @@ days_back: 30            # wie weit zurück angezeigt wird
 paperless_enabled: true
 paperless_consume_dir: /share/paperless-ngx/consume
 notify_service: mobile_app_iphone_von_miwa
+summary_times: "07:00,19:00"   # Zusammenfassung per Push
 auto_read:               # Startwert – danach in der App unter ✎ Anpassen einstellbar
   - werbung
   - newsletter
@@ -90,5 +91,4 @@ Die App schreibt diese Sensoren bei jedem Abruf nach Home Assistant:
 - `sensor.mail_naechste_frist` – nächste Frist aus einer Mail
 
 ## Geplant
-- Push-Nachrichten und Zusammenfassung morgens/abends
 - Aufräum-Modus für alte Postfächer

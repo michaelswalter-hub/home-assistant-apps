@@ -27,7 +27,8 @@ DEFAULTS = [
      "desc": "alles andere"},
 ]
 FALLBACK = "sonstiges"
-NO_DEADLINE = {"newsletter", "werbung", "system"}  # Standard: Fristen hier ignorieren
+NO_DEADLINE = {"newsletter", "werbung", "system"}
+PUSH_DEFAULT = {"rechnung", "versand", "termin"}  # Standard: Push-Nachricht bei neuen Mails  # Standard: Fristen hier ignorieren
 # Bei diesen Kategorien reicht der Absender – der Inhalt ändert wenig.
 SENDER_ONLY = {"newsletter", "werbung", "konto", "versand", "sonstiges"}
 
@@ -51,6 +52,7 @@ class CategoryStore:
         cats = self.db.get("categories") or []
         for c in cats:
             c.setdefault("fristen", c["key"] not in NO_DEADLINE)
+            c.setdefault("push", c["key"] in PUSH_DEFAULT)
         return cats
 
     def keys(self) -> list[str]:
@@ -101,7 +103,7 @@ class CategoryStore:
                 while any(c["key"] == key for c in cats):
                     key, n = f"{base}_{n}", n + 1
                 cat = {"key": key, "label": label, "color": "#6366f1", "importance": 40,
-                       "auswahl": True, "auto_read": False, "fristen": True, "builtin": False, "desc": ""}
+                       "auswahl": True, "auto_read": False, "fristen": True, "push": False, "builtin": False, "desc": ""}
                 cats.insert(max(0, len(cats) - 1), cat)  # vor „Sonstiges“
             if label:
                 cat["label"] = label
@@ -111,7 +113,7 @@ class CategoryStore:
                 cat["desc"] = str(data["desc"] or "").strip()[:400]
             if "importance" in data:
                 cat["importance"] = max(0, min(100, int(data["importance"])))
-            for flag in ("auswahl", "auto_read", "fristen"):
+            for flag in ("auswahl", "auto_read", "fristen", "push"):
                 if flag in data:
                     cat[flag] = bool(data[flag])
             self.db.set("categories", cats)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- Push-Nachrichten bei neuen Mails: pro Kategorie einstellbar (Standard: Rechnung, Versand, Termin & Frist),
+  außerdem immer bei wichtigen Kontakten und sehr dringenden Mails (z. B. Fehlermeldungen)
+- Bis zu 3 Mails einzeln, mehr als Sammelnachricht; Tippen öffnet die App
+- Zusammenfassung morgens und abends (`summary_times`, Standard 07:00 und 19:00)
+- Test-Nachricht und „Zusammenfassung jetzt senden“ unter ⚙
+- Sortierung und Konto-Filter werden gemerkt
+
 ## 0.5.2
 
 - „‹ Zurück“-Knopf, wenn die App aus einem Dashboard geöffnet wird (Link mit `?zurueck=/pfad`)
