@@ -12,6 +12,9 @@
   --up: #c62828;
   --down: #2e7d32;
   --shadow: 0 8px 24px rgba(0,0,0,.10);
+  /* Kategoriale Reihenfolge (farbfehlsichtig-geprüft), feste Zuordnung */
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2;
+  --s-rest: #aeb5bd;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -27,6 +30,8 @@
     --up: #ef9a9a;
     --down: #81c784;
     --shadow: 0 8px 24px rgba(0,0,0,.35);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef;
+    --s-rest: #5b6470;
   }
 }
 * { box-sizing: border-box; }
@@ -63,7 +68,7 @@ select { padding: 6px 8px; border-radius: 9px; border: 1px solid var(--border); 
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
 .card h2 { margin: 0 0 10px; font-size: 16px; }
-.card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .card-head h2 { margin: 0; }
 .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
@@ -141,3 +146,10 @@ tr.neg td { color: var(--down); }
 .pick { padding: 12px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer; font-weight: 600; }
 .pick.current { background: var(--accent); border-color: var(--accent); color: #fff; }
 .link { border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer; padding: 6px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i, .tip-rows i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+.tip-rows { margin-top: 6px; display: grid; gap: 3px; min-width: 180px; }
+.tip-rows div { display: grid; grid-template-columns: 10px 1fr auto; gap: 6px; align-items: center; font-size: 12.5px; }
+.tip-rows b { font-variant-numeric: tabular-nums; }

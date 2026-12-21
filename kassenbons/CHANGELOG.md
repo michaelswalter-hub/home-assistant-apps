@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Ausgaben-Diagramm nach Warengruppen gestapelt (7 größte Gruppen farbig, Rest grau), mit Legende und Aufteilung im Tooltip
+- Runde Achsenwerte
+
 ## 0.1.2
 
 - Zahlungszeilen (EdekaApp, Bar, EC-Karte …) zählen nicht mehr als Rabatt

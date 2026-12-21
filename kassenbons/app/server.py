@@ -132,7 +132,29 @@ def uebersicht():
             if k in buckets:
                 buckets[k]["summe"] += r["summe"] or 0
                 buckets[k]["anzahl"] += 1
-    reihe = [{**v, "summe": round(v["summe"], 2)} for v in buckets.values()]
+    # Warengruppen je Balken: die 7 größten Gruppen (über die ganze Zeit, damit die Farben stabil bleiben)
+    top = [r["gruppe"] for r in store.q(f"""
+        SELECT COALESCE(pr.warengruppe,'Sonstiges') gruppe, SUM(p.preis) s FROM positionen p
+        JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
+        WHERE p.art='artikel' AND COALESCE(pr.warengruppe,'Sonstiges')<>'Sonstiges' {lf}
+        GROUP BY gruppe ORDER BY s DESC LIMIT 7""", tuple(lp))]
+    erster = min(v["von"] for v in buckets.values())
+    for r in store.q(f"""
+        SELECT b.datum, COALESCE(pr.warengruppe,'Sonstiges') gruppe, SUM(p.preis) s FROM positionen p
+        JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
+        WHERE p.art='artikel' AND b.datum>=? {lf} GROUP BY b.datum, gruppe""", (erster, *lp)):
+        if r["gruppe"] not in top:
+            continue
+        d = date.fromisoformat(r["datum"])
+        k = (d - timedelta(days=d.weekday())).isoformat() if art == "woche" else r["datum"][:7]
+        if k in buckets:
+            g = buckets[k].setdefault("gruppen", {})
+            g[r["gruppe"]] = g.get(r["gruppe"], 0) + (r["s"] or 0)
+    reihe = []
+    for v in buckets.values():
+        g = {k: round(x, 2) for k, x in v.get("gruppen", {}).items()}
+        rest = round(v["summe"] - sum(g.values()), 2)  # andere Gruppen, Pfand, Rabatte
+        reihe.append({**v, "summe": round(v["summe"], 2), "gruppen": g, "uebrige": max(0, rest)})
 
     monat = heute.replace(day=1)
     vormonat_ende = monat - timedelta(days=1)
@@ -152,7 +174,7 @@ def uebersicht():
     schnitt = store.one(f"SELECT AVG(b.summe) a FROM bons b WHERE b.datum>=? {lf}",
                         ((heute - timedelta(days=90)).isoformat(), *lp))["a"]
     return jsonify({
-        "reihe": reihe,
+        "reihe": reihe, "top": top,
         "monat": {"summe": akt, "einkaeufe": n_akt, "vormonat_bis_heute": vor_bis_heute,
                   "vormonat": vor_ganz, "einkaeufe_vormonat": n_vor},
         "schnitt_einkauf": round(schnitt or 0, 2),

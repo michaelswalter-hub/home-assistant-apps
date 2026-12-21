@@ -43,21 +43,21 @@ function showTip(html, x, y) {
 function hideTip() { $("tooltip").hidden = true; }
 
 // --- Diagramme (eine Farbe, eine Größe) ----------------------------------------
-function niceMax(v) {
-  if (v <= 0) return 10;
-  const e = Math.pow(10, Math.floor(Math.log10(v)));
-  return [1, 2, 2.5, 5, 10].map((m) => m * e).find((m) => m >= v);
+function niceScale(v, ticks = 4) {
+  if (v <= 0) return { max: 10, step: 2.5 };
+  const raw = v / ticks, e = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * e).find((m) => m >= raw);
+  return { max: Math.ceil(v / step) * step, step };
 }
 
 function barChart(el, data, onClick) {
   el._redraw = () => barChart(el, data, onClick);
   const W = Math.max(280, el.clientWidth || 640), H = 200, L = 44, R = 18, T = 10, B = 24;
-  const max = niceMax(Math.max(...data.map((d) => d.value), 1));
+  const { max, step } = niceScale(Math.max(...data.map((d) => d.value), 1));
   const pw = (W - L - R) / data.length, bw = Math.min(36, pw * 0.62);
   const y = (v) => T + (H - T - B) * (1 - v / max);
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" style="height:${H}px">`;
-  for (let i = 0; i <= 3; i++) {
-    const v = (max / 3) * i;
+  for (let v = 0; v <= max + 1e-9; v += step) {
     s += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`;
     s += `<text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${eur0(v)}</text>`;
   }
@@ -83,6 +83,50 @@ function barChart(el, data, onClick) {
   });
   svg.addEventListener("pointerleave", hideTip);
   if (onClick) svg.addEventListener("click", (e) => { const h = e.target.closest(".hit"); if (h) onClick(data[h.dataset.i]); });
+}
+
+const SLOTS = 7;
+function stackedChart(el, reihe, top) {
+  el._redraw = () => stackedChart(el, reihe, top);
+  const W = Math.max(280, el.clientWidth || 640), H = 220, L = 50, R = 18, T = 10, B = 24, GAP = 2;
+  const { max, step } = niceScale(Math.max(...reihe.map((d) => d.summe), 1));
+  const pw = (W - L - R) / reihe.length, bw = Math.min(36, pw * 0.62);
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const farbe = (i) => i < 0 ? "var(--s-rest)" : `var(--s${i + 1})`;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" style="height:${H}px">`;
+  for (let v = 0; v <= max + 1e-9; v += step) {
+    s += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${eur0(v)}</text>`;
+  }
+  const every = Math.ceil(reihe.length / Math.max(1, Math.floor((W - L) / 46)));
+  reihe.forEach((d, i) => {
+    const cx = L + pw * i + pw / 2, x0 = cx - bw / 2;
+    const segs = top.map((g, k) => ({ v: d.gruppen[g] || 0, f: farbe(k) })).concat([{ v: d.uebrige || 0, f: farbe(-1) }]).filter((x) => x.v > 0);
+    let base = 0;
+    segs.forEach((seg, k) => {
+      const y1 = y(base), y2 = y(base + seg.v), last = k === segs.length - 1;
+      const h = Math.max(0, y1 - y2 - (k ? GAP : 0));  // 2px Lücke zwischen den Segmenten
+      const yb = y1 - (k ? GAP : 0), yt = yb - h, r = last ? Math.min(4, bw / 2, h) : 0;
+      if (h > 0.5) {
+        s += `<path style="fill:${seg.f}${d.laeuft ? ";opacity:.55" : ""}" d="M${x0},${yb} V${yt + r} Q${x0},${yt} ${x0 + r},${yt} H${x0 + bw - r} Q${x0 + bw},${yt} ${x0 + bw},${yt + r} V${yb} Z"/>`;
+      }
+      base += seg.v;
+    });
+    if ((reihe.length - 1 - i) % every === 0) s += `<text class="axis" x="${cx}" y="${H - 6}" text-anchor="middle">${esc(d.label)}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${L + pw * i}" y="${T}" width="${pw}" height="${H - T - B}"/>`;
+  });
+  el.innerHTML = `<div class="legend">${top.map((g, k) => `<span><i style="background:${farbe(k)}"></i>${esc(g)}</span>`).join("")}<span><i style="background:${farbe(-1)}"></i>Übrige, Pfand & Rabatte</span></div>` + s + "</svg>";
+  const svg = el.querySelector("svg");
+  svg.addEventListener("pointermove", (e) => {
+    const h = e.target.closest(".hit");
+    svg.querySelectorAll(".hl").forEach((x) => x.remove());
+    if (!h) { hideTip(); return; }
+    const d = reihe[h.dataset.i];
+    const zeilen = top.map((g, k) => [g, d.gruppen[g] || 0, farbe(k)]).concat([["Übrige", d.uebrige || 0, farbe(-1)]])
+      .filter((z) => z[1] > 0).sort((a, b) => (a[0] === "Übrige") - (b[0] === "Übrige") || b[1] - a[1]);
+    showTip(`<b>${esc(d.label)}${d.laeuft ? " (läuft)" : ""}: ${eur(d.summe)}</b> · ${d.anzahl} Einkäufe
+      <div class="tip-rows">${zeilen.map((z) => `<div><i style="background:${z[2]}"></i><span>${esc(z[0])}</span><b>${eur(z[1])}</b></div>`).join("")}</div>`, e.clientX, e.clientY);
+  });
+  svg.addEventListener("pointerleave", hideTip);
 }
 
 function lineChart(el, pts) {
@@ -169,7 +213,7 @@ async function renderUebersicht() {
       <div class="kpi"><span>Ø pro Einkauf</span><b>${eur(u.schnitt_einkauf)}</b><small>letzte 90 Tage</small></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Ausgaben pro ${state.raster === "woche" ? "Woche" : "Monat"}</h2>
+      <div class="card-head"><h2>Ausgaben pro ${state.raster === "woche" ? "Woche" : "Monat"} nach Warengruppen</h2>
         <div class="chips"><button class="chip${state.raster === "monat" ? " active" : ""}" data-r="monat">Monate</button><button class="chip${state.raster === "woche" ? " active" : ""}" data-r="woche">Wochen</button></div></div>
       <div id="verlauf"></div>
       <p class="note">Vormonat gesamt: ${eur(m.vormonat)}</p>
@@ -181,11 +225,8 @@ async function renderUebersicht() {
         <div class="hbar-track"><div class="hbar-fill" style="width:${(x.summe / gmax) * 100}%"></div></div></div>`).join("")}</div>`
         : `<div class="empty">Diesen Monat noch keine Bons.</div>`}
     </div>`;
-  const letzte = u.reihe.length - 1;
-  barChart($("verlauf"), u.reihe.map((r, i) => ({
-    label: r.label, value: r.summe, dim: i === letzte,
-    tip: `${esc(r.label)}${i === letzte ? " (läuft)" : ""}<br><b>${eur(r.summe)}</b><br>${r.anzahl} Einkäufe`,
-  })));
+  u.reihe[u.reihe.length - 1].laeuft = true;
+  stackedChart($("verlauf"), u.reihe, u.top);
 }
 
 async function renderGruppen() {
