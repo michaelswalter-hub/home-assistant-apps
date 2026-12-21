@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Beleg-Vorschau zeigt wieder den Text: Schrift (Liberation Mono als Ersatz für Courier) ergänzt, alte leere Vorschaubilder werden neu erzeugt
+
 ## 0.4.0
 
 - Sensor `sensor.kassenbons_monat` für Dashboards (Monatssumme, Vergleich, Verlauf, Warengruppen mit Farben, letzte Einkäufe, Top-Produkte)

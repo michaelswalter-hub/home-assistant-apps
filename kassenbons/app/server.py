@@ -338,7 +338,7 @@ def original_bild(bon_id, nr):
         pfad = erfasser.original(bon_id)
     except Exception as err:
         return jsonify({"error": str(err)}), 400
-    bild = pfad.with_name(f"{bon_id}-{nr}.png")
+    bild = pfad.with_name(f"{bon_id}-{nr}-s.png")  # -s: mit Schrift erzeugt
     if not bild.exists():
         ziel = str(bild.with_suffix(""))
         subprocess.run(["pdftoppm", "-png", "-r", "150", "-f", str(nr), "-l", str(nr), "-singlefile", str(pfad), ziel],
