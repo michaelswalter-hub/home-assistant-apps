@@ -376,7 +376,7 @@ async function openBeleg(id, titel) {
   try {
     const info = await get(`bons/${id}/original`);
     $("belegInhalt").innerHTML = Array.from({ length: info.seiten }, (_, i) =>
-      `<img src="${api(`bons/${id}/seite/${i + 1}.png`)}" alt="Seite ${i + 1}" loading="lazy">`).join("");
+      `<img src="${api(`bons/${id}/seite/${i + 1}.png?s=1`)}" alt="Seite ${i + 1}" loading="lazy">`).join("");
   } catch (err) {
     $("belegInhalt").innerHTML = `<div class="status error">${esc(err.message)}</div>`;
   }
