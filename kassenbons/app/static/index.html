@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Kassenbons</title>
+  <link rel="stylesheet" href="static/styles.css?v=0.1.0">
+</head>
+<body>
+  <header class="topbar">
+    <div class="title-block">
+      <p class="eyebrow">HOME ASSISTANT</p>
+      <h1>Kassenbons</h1>
+    </div>
+    <button id="syncButton" class="icon-button" title="Neue Bons suchen" aria-label="Neue Bons suchen">⟳</button>
+  </header>
+
+  <main>
+    <div id="statusBar" class="status" hidden></div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="uebersicht">Übersicht</button>
+      <button class="tab" data-tab="gruppen">Warengruppen</button>
+      <button class="tab" data-tab="produkte">Produkte</button>
+      <button class="tab" data-tab="bons">Bons</button>
+    </nav>
+
+    <div class="filters">
+      <div id="zeitraum" class="chips"></div>
+      <select id="ladenSelect" aria-label="Laden" hidden><option value="">Alle Läden</option></select>
+    </div>
+
+    <section id="view"></section>
+  </main>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheet-backdrop" data-close></div>
+    <article class="sheet-panel">
+      <button class="sheet-close icon-button" data-close aria-label="Schließen">✕</button>
+      <div id="sheetContent"></div>
+    </article>
+  </div>
+  <div id="picker" class="picker" hidden></div>
+
+  <script src="static/app.js?v=0.1.0"></script>
+</body>
+</html>
