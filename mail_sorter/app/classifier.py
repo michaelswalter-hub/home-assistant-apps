@@ -23,7 +23,7 @@ Kategorien (Schlüssel: Beschreibung):
 PROMPT_TAIL = """
 
 importance: 90-100 dringend und persönlich (Mahnung, Frist bald, wichtige Person); 60-89 sollte heute gelesen werden; 30-59 normal; 0-29 kann warten oder ignoriert werden.
-deadline: nur wenn in der Mail ein konkretes Datum steht, bis wann etwas zu tun ist (Zahlungsziel, Termin, Frist).
+deadline: nur wenn die Person bis zu einem konkreten Datum wirklich etwas tun muss (Zahlungsziel, Termin, Kündigungs- oder Behördenfrist, Rückgabe). KEINE deadline für Werbe- und Rabattaktionen, Gutscheine, „Angebot gilt bis“, Gewinnspiele oder Newsletter – dort null.
 summary: höchstens 15 Wörter auf Deutsch, was die Person wissen oder tun muss."""
 
 

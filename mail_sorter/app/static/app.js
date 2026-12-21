@@ -384,6 +384,7 @@ async function openCategories() {
       <div class="cat-opts">
         <label class="switch small"><input type="checkbox" data-f="auswahl"${c.auswahl ? " checked" : ""}><span class="slider"></span>In „Meine Auswahl“</label>
         <label class="switch small"><input type="checkbox" data-f="auto_read"${c.auto_read ? " checked" : ""}><span class="slider"></span>Automatisch gelesen</label>
+        <label class="switch small"><input type="checkbox" data-f="fristen"${c.fristen ? " checked" : ""}><span class="slider"></span>Fristen beachten</label>
         <label class="imp">Wichtigkeit ${impSelect(c.importance)}</label>
       </div>
       <details${c.builtin ? "" : " open"}><summary>Beschreibung für Claude</summary>
@@ -412,6 +413,7 @@ async function saveCategory(key, field, value) {
     renderChips(); renderList();
     toast(field === "auto_read" && value ? "Gespeichert – passende Mails werden als gelesen markiert" : "Gespeichert");
     if (field === "auto_read" || field === "importance") setTimeout(loadMails, 2500);
+    if (field === "fristen") loadMails();
   } catch (err) { notice(err.message, true); }
 }
 
