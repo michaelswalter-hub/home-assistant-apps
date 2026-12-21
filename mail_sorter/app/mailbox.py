@@ -285,6 +285,11 @@ class Mailbox:
         op = "+FLAGS.SILENT" if on else "-FLAGS.SILENT"
         self._ok(*self.conn.uid("STORE", str(uid), op, f"({flag})"), "STORE")
 
+    def set_flag_many(self, uids: list[int], flag: str, on: bool) -> None:
+        op = "+FLAGS.SILENT" if on else "-FLAGS.SILENT"
+        for chunk in _chunks(uids, 200):
+            self._ok(*self.conn.uid("STORE", ",".join(map(str, chunk)), op, f"({flag})"), "STORE")
+
     def move(self, uid: int, dest: str) -> None:
         caps = {c.decode().upper() if isinstance(c, bytes) else c.upper() for c in self.conn.capabilities}
         if "MOVE" in caps:

@@ -43,6 +43,9 @@ days_back: 30            # wie weit zurück angezeigt wird
 paperless_enabled: true
 paperless_consume_dir: /share/paperless-ngx/consume
 notify_service: mobile_app_iphone_von_miwa
+auto_read:               # diese Kategorien automatisch als gelesen markieren
+  - werbung
+  - newsletter
 ```
 
 Bei `provider: custom` zusätzlich `imap_host` (und ggf. `imap_port`) angeben.

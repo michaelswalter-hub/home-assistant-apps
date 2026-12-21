@@ -115,7 +115,34 @@ class Worker:
 
         self._classify(new_rows)
         self._paperless(acc, new_rows)
-        return {"neu": len(new_rows), "im_fenster": len(uids)}
+        auto = self.auto_read(acc)
+        return {"neu": len(new_rows), "im_fenster": len(uids), "auto_gelesen": auto}
+
+    def auto_read(self, acc: dict) -> int:
+        """Ungelesene Mails der gewählten Kategorien (z. B. Werbung) als gelesen markieren.
+
+        Zählt nicht als „geöffnet“, damit das Lernen nicht verfälscht wird.
+        Mit Stern markierte Mails bleiben unangetastet.
+        """
+        cats = [c for c in self.options.get("auto_read", []) if c in CATEGORIES]
+        if not cats:
+            return 0
+        rows = self.db.query(
+            f"SELECT id, folder, uid FROM mails WHERE account=? AND state='inbox' AND seen=0 AND flagged=0 "
+            f"AND category IN ({','.join('?' * len(cats))})", (acc["name"], *cats))
+        if not rows:
+            return 0
+        by_folder: dict[str, list[dict]] = {}
+        for r in rows:
+            by_folder.setdefault(r["folder"], []).append(r)
+        with Mailbox(acc) as mb:
+            for folder, items in by_folder.items():
+                mb.select(folder, readonly=False)
+                mb.set_flag_many([r["uid"] for r in items], "\\Seen", True)
+        with self.db.tx() as c:
+            c.executemany("UPDATE mails SET seen=1 WHERE id=?", [(r["id"],) for r in rows])
+        log.info("%s: %d Mails automatisch als gelesen markiert", acc["name"], len(rows))
+        return len(rows)
 
     def _learn_from_sent(self, mb: Mailbox):
         try:
@@ -281,7 +308,9 @@ class Worker:
                           (row["from_addr"], row["subject"], row["category"], new, now()))
             self.db.set_sender(row["from_addr"], user_category=new)
             self._recategorize(row["from_addr"], new, "du")
-            if action == "werbung" and not row["seen"]:
+            if new in self.options.get("auto_read", []):
+                threading.Thread(target=self.auto_read, args=(self.account(row["account"]),), daemon=True).start()
+            elif action == "werbung" and not row["seen"]:
                 self._imap(row, lambda mb, f: mb.set_flag(row["uid"], "\\Seen", True))
                 self._set(mail_id, seen=1)
 
