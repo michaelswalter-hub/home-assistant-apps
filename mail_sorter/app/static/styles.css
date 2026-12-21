@@ -260,3 +260,15 @@ body.selecting .toast { bottom: calc(env(safe-area-inset-bottom) + 150px); }
 }
 .cat-new { display: flex; gap: 8px; margin: 14px 0; }
 .cat-new input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+
+/* --- Gelesene Mails blasser ---------------------------------------------- */
+.mail:not(.unread) { background: color-mix(in srgb, var(--surface) 55%, var(--bg)); border-color: color-mix(in srgb, var(--border) 60%, transparent); }
+.mail:not(.unread) .mail-head, .mail:not(.unread) .subject, .mail:not(.unread) .preview, .mail:not(.unread) .badges { opacity: .55; }
+.mail:not(.unread) .bar { opacity: .45; }
+.mail:not(.unread) .quick { opacity: .7; }
+.mail:not(.unread):hover .mail-head, .mail:not(.unread):hover .subject, .mail:not(.unread):hover .preview,
+.mail:not(.unread):hover .badges, .mail:not(.unread):hover .quick { opacity: 1; }
+.mail.unread .from::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  margin-right: 7px; vertical-align: middle; position: relative; top: -1px;
+}

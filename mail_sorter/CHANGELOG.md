@@ -5,6 +5,7 @@
 - Neuer Schalter pro Kategorie „Fristen beachten“ (aus bei Werbung, Newsletter, Systemmeldungen)
 - Fristen aus diesen Kategorien erscheinen nicht mehr an der Mail, bei „Nächste Frist“ oder in der Fristen-Liste
 - Claude setzt für Rabatt- und Angebotsaktionen keine Frist mehr
+- Gelesene Mails werden blasser angezeigt, ungelesene haben einen blauen Punkt
 
 ## 0.5.0
 
