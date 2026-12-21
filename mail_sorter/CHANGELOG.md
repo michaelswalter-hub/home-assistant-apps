@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Leerer schwarzer Balken (ausgeblendete Meldung) unten entfernt
+- Liste nutzt die volle Breite, bündig mit der Kopfzeile
+
 ## 0.4.0
 
 - Neue Kategorie „Systemmeldungen“ (Backups, Monitoring, Updates, Geräte, Server)
