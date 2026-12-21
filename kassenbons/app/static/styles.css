@@ -153,3 +153,4 @@ tr.neg td { color: var(--down); }
 .tip-rows { margin-top: 6px; display: grid; gap: 3px; min-width: 180px; }
 .tip-rows div { display: grid; grid-template-columns: 10px 1fr auto; gap: 6px; align-items: center; font-size: 12.5px; }
 .tip-rows b { font-variant-numeric: tabular-nums; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 7px; vertical-align: 0; }

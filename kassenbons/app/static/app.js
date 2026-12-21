@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const api = (p) => `api/${p}`;
-const state = { tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
+const state = { auswahl: null, tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
 const ZEITRAEUME = [["monat", "Dieser Monat"], ["vormonat", "Letzter Monat"], ["3monate", "3 Monate"], ["jahr", "12 Monate"], ["alles", "Alles"]];
 
 function esc(t) {
@@ -26,7 +26,8 @@ async function post(path, body) {
   return d;
 }
 function params(extra = {}) {
-  const p = new URLSearchParams({ zeitraum: state.zeitraum, ...extra });
+  const vb = state.tab === "produkte" && state.zeitraumVonBis && !extra.von ? state.zeitraumVonBis : {};
+  const p = new URLSearchParams({ zeitraum: state.zeitraum, ...vb, ...extra });
   if (state.laden) p.set("laden", state.laden);
   return p.toString();
 }
@@ -86,8 +87,8 @@ function barChart(el, data, onClick) {
 }
 
 const SLOTS = 7;
-function stackedChart(el, reihe, top) {
-  el._redraw = () => stackedChart(el, reihe, top);
+function stackedChart(el, reihe, top, gewaehlt, onPick) {
+  el._redraw = () => stackedChart(el, reihe, top, gewaehlt, onPick);
   const W = Math.max(280, el.clientWidth || 640), H = 220, L = 50, R = 18, T = 10, B = 24, GAP = 2;
   const { max, step } = niceScale(Math.max(...reihe.map((d) => d.summe), 1));
   const pw = (W - L - R) / reihe.length, bw = Math.min(36, pw * 0.62);
@@ -107,7 +108,8 @@ function stackedChart(el, reihe, top) {
       const h = Math.max(0, y1 - y2 - (k ? GAP : 0));  // 2px Lücke zwischen den Segmenten
       const yb = y1 - (k ? GAP : 0), yt = yb - h, r = last ? Math.min(4, bw / 2, h) : 0;
       if (h > 0.5) {
-        s += `<path style="fill:${seg.f}${d.laeuft ? ";opacity:.55" : ""}" d="M${x0},${yb} V${yt + r} Q${x0},${yt} ${x0 + r},${yt} H${x0 + bw - r} Q${x0 + bw},${yt} ${x0 + bw},${yt + r} V${yb} Z"/>`;
+        const blass = gewaehlt !== null && gewaehlt !== undefined ? i !== gewaehlt : d.laeuft;
+        s += `<path style="fill:${seg.f}${blass ? ";opacity:.4" : ""}" d="M${x0},${yb} V${yt + r} Q${x0},${yt} ${x0 + r},${yt} H${x0 + bw - r} Q${x0 + bw},${yt} ${x0 + bw},${yt + r} V${yb} Z"/>`;
       }
       base += seg.v;
     });
@@ -127,6 +129,7 @@ function stackedChart(el, reihe, top) {
       <div class="tip-rows">${zeilen.map((z) => `<div><i style="background:${z[2]}"></i><span>${esc(z[0])}</span><b>${eur(z[1])}</b></div>`).join("")}</div>`, e.clientX, e.clientY);
   });
   svg.addEventListener("pointerleave", hideTip);
+  if (onPick) svg.addEventListener("click", (e) => { const h = e.target.closest(".hit"); if (h) { hideTip(); onPick(Number(h.dataset.i)); } });
 }
 
 function lineChart(el, pts) {
@@ -196,15 +199,24 @@ async function loadStatus() {
 function renderFilters() {
   const z = $("zeitraum");
   z.hidden = state.tab === "uebersicht";
-  z.innerHTML = ZEITRAEUME.map(([k, l]) => `<button class="chip${state.zeitraum === k ? " active" : ""}" data-z="${k}">${l}</button>`).join("");
+  const vb = state.tab === "produkte" && state.zeitraumVonBis;
+  z.innerHTML = (vb ? `<button class="chip active" data-z="${state.zeitraum}">${datum(vb.von)} – ${datum(vb.bis)} ✕</button>` : "") +
+    ZEITRAEUME.map(([k, l]) => `<button class="chip${!vb && state.zeitraum === k ? " active" : ""}" data-z="${k}">${l}</button>`).join("");
 }
 
 async function renderUebersicht() {
-  const [u, g] = await Promise.all([get(`uebersicht?raster=${state.raster}${state.laden ? "&laden=" + encodeURIComponent(state.laden) : ""}`),
-    get(`warengruppen?${params({ zeitraum: "monat" })}`)]);
+  const u = await get(`uebersicht?raster=${state.raster}${state.laden ? "&laden=" + encodeURIComponent(state.laden) : ""}`);
+  let idx = state.auswahl ? u.reihe.findIndex((r) => r.von === state.auswahl.von) : -1;
+  if (idx < 0) idx = u.reihe.length - 1;
+  let sel = u.reihe[idx];
+  if (!state.auswahl && sel.summe === 0 && idx > 0) { idx -= 1; sel = u.reihe[idx]; }  // laufender Zeitraum noch leer
+  state.auswahl = { von: sel.von, bis: sel.bis };
+  const g = await get(`warengruppen?${params({ von: sel.von, bis: sel.bis })}`);
   const m = u.monat;
   const diff = m.vormonat_bis_heute ? ((m.summe - m.vormonat_bis_heute) / m.vormonat_bis_heute) * 100 : null;
-  const top = g.gruppen.slice(0, 5), gmax = Math.max(...top.map((x) => x.summe), 1);
+  const farbeVon = (gruppe) => { const k = u.top.indexOf(gruppe); return k < 0 ? "var(--s-rest)" : `var(--s${k + 1})`; };
+  const gsum = g.gruppen.reduce((a, x) => a + x.summe, 0), gmax = Math.max(...g.gruppen.map((x) => x.summe), 1);
+  const titel = state.raster === "woche" ? `${sel.label} (${datum(sel.von)} – ${datum(sel.bis)})` : (sel.langname || sel.label);
   $("view").innerHTML = `
     <div class="kpis">
       <div class="kpi"><span>Dieser Monat</span><b>${eur(m.summe)}</b>
@@ -218,15 +230,23 @@ async function renderUebersicht() {
       <div id="verlauf"></div>
       <p class="note">Vormonat gesamt: ${eur(m.vormonat)}</p>
     </div>
-    <div class="card">
-      <div class="card-head"><h2>Diesen Monat nach Warengruppen</h2><button class="link" data-goto="gruppen">Alle →</button></div>
-      ${top.length ? `<div class="hbars">${top.map((x) => `<div class="hbar" data-gruppe="${esc(x.gruppe)}">
-        <div class="hbar-top"><span>${esc(x.gruppe)}</span><b>${eur(x.summe)}</b></div>
-        <div class="hbar-track"><div class="hbar-fill" style="width:${(x.summe / gmax) * 100}%"></div></div></div>`).join("")}</div>`
-        : `<div class="empty">Diesen Monat noch keine Bons.</div>`}
+    <div class="card" id="auswahlKarte">
+      <div class="card-head"><h2>${esc(titel)}</h2><b>${eur(sel.summe)}</b></div>
+      <p class="note" style="margin:-4px 0 12px">${sel.anzahl} Einkäufe · tippe im Diagramm auf einen anderen Balken</p>
+      ${g.gruppen.length ? `<div class="hbars">${g.gruppen.map((x) => `<div class="hbar" data-gruppe="${esc(x.gruppe)}">
+        <div class="hbar-top"><span><i class="swatch" style="background:${farbeVon(x.gruppe)}"></i>${esc(x.gruppe)}</span><b>${eur(x.summe)}<span class="p">${Math.round((x.summe / (gsum || 1)) * 100)} %</span></b></div>
+        <div class="hbar-track"><div class="hbar-fill" style="width:${(x.summe / gmax) * 100}%;background:${farbeVon(x.gruppe)}"></div></div></div>`).join("")}</div>
+        ${g.extra.rabatt || g.extra.pfand || g.extra.pfandrueckgabe ? `<p class="note">${g.extra.rabatt ? `Rabatte ${eur(g.extra.rabatt)}. ` : ""}${g.extra.pfand || g.extra.pfandrueckgabe ? `Pfand netto ${eur((g.extra.pfand || 0) + (g.extra.pfandrueckgabe || 0))}.` : ""}</p>` : ""}`
+        : `<div class="empty">Keine Bons in diesem Zeitraum.</div>`}
     </div>`;
   u.reihe[u.reihe.length - 1].laeuft = true;
-  stackedChart($("verlauf"), u.reihe, u.top);
+  stackedChart($("verlauf"), u.reihe, u.top, idx, (i) => {
+    state.auswahl = { von: u.reihe[i].von, bis: u.reihe[i].bis };
+    renderUebersicht().then(() => {
+      const k = $("auswahlKarte");
+      if (k && k.getBoundingClientRect().top > window.innerHeight - 120) k.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
 }
 
 async function renderGruppen() {
@@ -260,6 +280,7 @@ async function renderProdukte() {
     $("sortSelect").addEventListener("change", (e) => { state.sort = e.target.value; renderProdukte(); });
   }
   $("gruppeFilter").innerHTML = state.gruppe ? `<button class="chip active" data-cleargruppe>${esc(state.gruppe)} ✕</button>` : "";
+  renderFilters();
   $("produktListe").innerHTML = rows.length ? rows.map((p) => {
     const a = p.preis_aenderung;
     const trend = a === null || a === undefined ? "" : `<span class="${a > 0 ? "up" : a < 0 ? "down" : ""}">${a > 0 ? "▲" : a < 0 ? "▼" : "="} ${pct(a)}</span>`;
@@ -344,16 +365,16 @@ document.addEventListener("click", (e) => {
   const ge = e.target.closest("[data-gruppe-edit]");
   if (ge) { e.stopPropagation(); gruppePicker(ge.dataset.gruppeEdit, ge.dataset.name, ge.dataset.current); return; }
   const tab = e.target.closest(".tab");
-  if (tab) { state.tab = tab.dataset.tab; if (tab.dataset.tab !== "produkte") state.gruppe = ""; render(); return; }
+  if (tab) { state.tab = tab.dataset.tab; state.gruppe = ""; state.zeitraumVonBis = null; render(); return; }
   const z = e.target.closest("[data-z]");
-  if (z) { state.zeitraum = z.dataset.z; render(); return; }
+  if (z) { state.zeitraum = z.dataset.z; state.zeitraumVonBis = null; render(); return; }
   const r = e.target.closest("[data-r]");
-  if (r) { state.raster = r.dataset.r; render(); return; }
+  if (r) { state.raster = r.dataset.r; state.auswahl = null; render(); return; }
   const go = e.target.closest("[data-goto]");
   if (go) { state.tab = go.dataset.goto; render(); return; }
   const g = e.target.closest(".hbar");
   if (g) {
-    if (state.tab === "uebersicht") state.zeitraum = "monat";  // Übersicht zeigt diesen Monat
+    state.zeitraumVonBis = state.tab === "uebersicht" && state.auswahl ? { ...state.auswahl } : null;
     state.gruppe = g.dataset.gruppe; state.tab = "produkte"; render(); return;
   }
   if (e.target.closest("[data-cleargruppe]")) { state.gruppe = ""; renderProdukte(); return; }

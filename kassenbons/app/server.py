@@ -56,6 +56,12 @@ def static_files(name):
 # --- Zeitraum ---------------------------------------------------------------------
 def zeitraum() -> tuple[str, str]:
     heute = date.today()
+    von, bis = request.args.get("von"), request.args.get("bis")
+    if von and bis:
+        try:
+            return date.fromisoformat(von).isoformat(), date.fromisoformat(bis).isoformat()
+        except ValueError:
+            pass
     z = request.args.get("zeitraum", "monat")
     if z == "vormonat":
         ende = heute.replace(day=1) - timedelta(days=1)
@@ -109,7 +115,8 @@ def uebersicht():
         buckets = {}
         for i in range(12):
             d = start + timedelta(weeks=i)
-            buckets[d.isoformat()] = {"label": f"KW {d.isocalendar()[1]}", "von": d.isoformat(), "summe": 0.0, "anzahl": 0}
+            buckets[d.isoformat()] = {"label": f"KW {d.isocalendar()[1]}", "von": d.isoformat(),
+                                      "bis": (d + timedelta(days=6)).isoformat(), "summe": 0.0, "anzahl": 0}
         for r in rows:
             d = date.fromisoformat(r["datum"])
             k = (d - timedelta(days=d.weekday())).isoformat()
@@ -126,7 +133,11 @@ def uebersicht():
                 y, m = y - 1, 12
         keys.reverse()
         names = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
-        buckets = {k: {"label": f"{names[int(k[5:]) - 1]} {k[2:4]}", "von": k + "-01", "summe": 0.0, "anzahl": 0} for k in keys}
+        def monatsende(k):
+            y2, m2 = int(k[:4]), int(k[5:])
+            return (date(y2 + (m2 == 12), m2 % 12 + 1, 1) - timedelta(days=1)).isoformat()
+        buckets = {k: {"label": f"{names[int(k[5:]) - 1]} {k[2:4]}", "langname": f"{['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'][int(k[5:]) - 1]} {k[:4]}",
+                       "von": k + "-01", "bis": monatsende(k), "summe": 0.0, "anzahl": 0} for k in keys}
         for r in store.q(f"SELECT b.datum, b.summe FROM bons b WHERE b.datum>=? {lf}", (keys[0] + "-01", *lp)):
             k = r["datum"][:7]
             if k in buckets:
