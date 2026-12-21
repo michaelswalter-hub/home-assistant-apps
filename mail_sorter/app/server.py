@@ -179,6 +179,18 @@ def resort():
     return jsonify({"ok": True, "neu_zu_sortieren": worker.resort_all()})
 
 
+@app.post("/api/notify/<kind>")
+def notify(kind):
+    try:
+        if kind == "summary":
+            worker.notifier.send_summary()
+        else:
+            worker.notifier.send("📬 Mail-Sortierer", "Test: Benachrichtigungen kommen an.", tag="mail-test")
+    except Exception as err:
+        return jsonify({"error": str(err)}), 400
+    return jsonify({"ok": True})
+
+
 @app.get("/api/folders/<account>")
 def folders(account):
     try:
@@ -211,7 +223,11 @@ def status():
     return jsonify({
         "accounts": worker.status, "usage": usage, "cost_usd": round(cost, 4),
         "learned_senders": learned, "classified_by": by,
-        "pending": db.one("SELECT COUNT(*) n FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI','neu')")["n"], "sensors": worker.sensors.enabled and not worker.sensors.last_error,
+        "pending": db.one("SELECT COUNT(*) n FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI','neu')")["n"],
+        "sensors": worker.sensors.enabled and not worker.sensors.last_error,
+        "notify": {"service": worker.notifier.service, "enabled": worker.notifier.enabled,
+                   "times": [f"{int(h):02d}:{m}" for h, m in worker.notifier.times],
+                   "error": worker.notifier.last_error},
     })
 
 

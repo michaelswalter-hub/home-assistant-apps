@@ -349,12 +349,21 @@ async function openSettings() {
       <div class="stat"><b>${st.sensors ? "an" : "aus"}</b>Dashboard-Sensoren</div>
     </div>
     ${(by.fehler || by["ohne KI"]) ? `<div class="actions"><button class="btn" id="reclassify">${(by.fehler || 0) + (by["ohne KI"] || 0)} unsortierte Mails nochmal sortieren</button></div>` : ""}
+    <h3>Benachrichtigungen</h3>
+    <p class="learn">${st.notify.enabled ? `Push an <b>${esc(st.notify.service)}</b> bei neuen Mails aus Kategorien mit „Push-Nachricht“, von wichtigen Kontakten und bei sehr dringenden Mails. Zusammenfassung um ${esc(st.notify.times.join(" und ") || "–")} Uhr.` : "Aus – trag in der App-Konfiguration bei <code>notify_service</code> dein Handy ein."}${st.notify.error ? `<br>⚠ Letzter Fehler: ${esc(st.notify.error)}` : ""}</p>
+    ${st.notify.enabled ? `<div class="actions"><button class="btn" data-notify="test">Test-Nachricht senden</button><button class="btn" data-notify="summary">Zusammenfassung jetzt senden</button></div>` : ""}
     <div class="actions"><button class="btn" id="openCats">Kategorien anpassen …</button></div>
     <h3>Absender</h3>
     <p class="learn">⭐ = wichtiger Kontakt (oben in der Liste). Die Kategorie hier gilt fest für alle Mails dieses Absenders.</p>
     ${rows || `<p class="learn">Noch nichts gelernt.</p>`}
   </div>`);
   $("openCats").addEventListener("click", openCategories);
+  document.querySelectorAll("[data-notify]").forEach((b) => b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await post(`notify/${b.dataset.notify}`); toast("Gesendet – schau aufs Handy"); }
+    catch (err) { notice(err.message, true); }
+    b.disabled = false;
+  }));
   const re = $("reclassify");
   if (re) re.addEventListener("click", async () => { re.disabled = true; re.textContent = "Wird sortiert …"; await post("reclassify"); closeSheet(); loadMails(); });
 }
@@ -385,6 +394,7 @@ async function openCategories() {
         <label class="switch small"><input type="checkbox" data-f="auswahl"${c.auswahl ? " checked" : ""}><span class="slider"></span>In „Meine Auswahl“</label>
         <label class="switch small"><input type="checkbox" data-f="auto_read"${c.auto_read ? " checked" : ""}><span class="slider"></span>Automatisch gelesen</label>
         <label class="switch small"><input type="checkbox" data-f="fristen"${c.fristen ? " checked" : ""}><span class="slider"></span>Fristen beachten</label>
+        <label class="switch small"><input type="checkbox" data-f="push"${c.push ? " checked" : ""}><span class="slider"></span>Push-Nachricht</label>
         <label class="imp">Wichtigkeit ${impSelect(c.importance)}</label>
       </div>
       <details${c.builtin ? "" : " open"}><summary>Beschreibung für Claude</summary>

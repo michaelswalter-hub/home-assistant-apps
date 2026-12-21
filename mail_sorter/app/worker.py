@@ -13,6 +13,7 @@ import categories
 from classifier import Claude, adjust_importance, rule_category
 from database import Database, now
 from mailbox import Mailbox, pdf_attachments
+from notifier import Notifier
 from sensors import Sensors
 
 log = logging.getLogger("mail_sorter")
@@ -34,6 +35,7 @@ class Worker:
         self.accounts = [a for a in options.get("accounts", []) if a.get("email") and a.get("password")]
         self.claude = Claude(options.get("anthropic_api_key", ""), options.get("claude_model", "claude-haiku-5-5"), db)
         self.sensors = Sensors()
+        self.notifier = Notifier(db, options)
         self.wake = threading.Event()
         self.status: dict[str, dict] = {a["name"]: {"state": "wartet"} for a in self.accounts}
         if not db.get("installed_at"):
@@ -67,6 +69,13 @@ class Worker:
                     log.exception("Nachsortieren fehlgeschlagen")
                 first = False
             self.sensors.publish(self.db, self.accounts)
+            try:
+                self.notifier.new_mails()
+                key = self.notifier.due_summary()
+                if key:
+                    self.notifier.send_summary(key)
+            except Exception:
+                log.exception("Benachrichtigung fehlgeschlagen")
             self.wake.wait(int(self.options.get("poll_minutes", 5)) * 60)
             self.wake.clear()
 

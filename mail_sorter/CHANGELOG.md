@@ -1,8 +1,13 @@
 # Changelog
 
-## 0.5.3
+## 0.6.0
 
-- Sortierung (Wichtigste/Neueste zuerst) und Konto-Filter werden gemerkt
+- Push-Nachrichten bei neuen Mails: pro Kategorie einstellbar (Standard: Rechnung, Versand, Termin & Frist),
+  außerdem immer bei wichtigen Kontakten und sehr dringenden Mails (z. B. Fehlermeldungen)
+- Bis zu 3 Mails einzeln, mehr als Sammelnachricht; Tippen öffnet die App
+- Zusammenfassung morgens und abends (`summary_times`, Standard 07:00 und 19:00)
+- Test-Nachricht und „Zusammenfassung jetzt senden“ unter ⚙
+- Sortierung und Konto-Filter werden gemerkt
 
 ## 0.5.2
 
