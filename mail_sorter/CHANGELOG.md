@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Werbung und Newsletter werden automatisch als gelesen markiert (auch in Gmail)
+- Einstellbar über `auto_read` in der Konfiguration; mit ⭐ markierte Mails bleiben ungelesen
+- Automatisches Lesen zählt nicht als „geöffnet“ und verfälscht das Lernen nicht
+
 ## 0.2.0
 
 - Jede Mail hat Schnell-Knöpfe: ⭐ Wichtig, Werbung, Kategorie, Gelesen, Archiv

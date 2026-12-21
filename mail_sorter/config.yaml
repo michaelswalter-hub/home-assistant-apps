@@ -1,5 +1,5 @@
 name: "Mail-Sortierer"
-version: "0.2.0"
+version: "0.3.0"
 slug: "mail_sorter"
 description: "Liest mehrere Postfächer, sortiert Mails mit Claude nach Kategorie und Wichtigkeit und lernt aus deinem Verhalten."
 init: false
@@ -26,6 +26,9 @@ options:
   paperless_enabled: true
   paperless_consume_dir: "/share/paperless-ngx/consume"
   notify_service: "mobile_app_iphone_von_miwa"
+  auto_read:
+    - werbung
+    - newsletter
 schema:
   accounts:
     - name: str
@@ -41,3 +44,5 @@ schema:
   paperless_enabled: bool
   paperless_consume_dir: str
   notify_service: str?
+  auto_read:
+    - "list(persoenlich|rechnung|versand|termin|konto|newsletter|werbung|sonstiges)"
