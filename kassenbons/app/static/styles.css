@@ -207,3 +207,8 @@ tr.alt td { opacity: .5; }
 .abgleich .zeile { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 8px; }
 .ok { color: var(--down); }
 @media (max-width: 420px) { .foto-button span { display: none; } }
+
+/* Markierte Zeile im Original-Beleg */
+.beleg-inhalt .seite { position: relative; width: 100%; max-width: 420px; }
+.beleg-inhalt .seite img { display: block; }
+.marke { position: absolute; background: rgba(255, 221, 0, .45); outline: 2px solid rgba(240, 180, 0, .9); border-radius: 3px; mix-blend-mode: multiply; pointer-events: none; }

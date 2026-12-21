@@ -334,8 +334,8 @@ async function openProdukt(key) {
       <div class="kpi"><span>Seit ${g.seit ? datum(g.seit) : "–"}</span><b>${eur(g.summe)}</b><small>${g.kaeufe}× gekauft${stueck(g)}</small></div>
     </div>
     <div class="card"><h2>Preis pro ${k[0] && k[0].einheit === "kg" ? "kg" : "Stück"}</h2>${pts.length > 1 ? `<div id="preisChart"></div>` : `<p class="note">Erst ein Kauf – Verlauf folgt.</p>`}</div>
-    <div class="card"><h2>Käufe</h2><p class="note" style="margin:-4px 0 8px">Blass: außerhalb des gewählten Zeitraums. Tippe auf einen Kauf für den Original-Beleg.</p><table><tr><th>Datum</th><th>Laden</th><th class="n">Menge</th><th class="n">Preis</th></tr>
-    ${k.slice().reverse().map((x) => `<tr class="klickbar${x.im_zeitraum ? "" : " alt"}" data-beleg="${x.bon_id}" data-titel="${esc(x.laden)} · ${datum(x.datum)}" title="Original-Beleg anzeigen"><td>${datum(x.datum)} <span class="beleg-icon">🧾</span></td><td>${esc(x.laden)}</td><td class="n">${x.menge.toLocaleString("de-DE")} ${esc(x.einheit)}</td><td class="n">${eur(x.preis)}</td></tr>`).join("")}</table></div>`);
+    <div class="card"><h2>Käufe</h2><p class="note" style="margin:-4px 0 8px">Blass: außerhalb des gewählten Zeitraums. Tippe auf einen Kauf: Der Original-Beleg öffnet sich, der Artikel ist gelb markiert.</p><table><tr><th>Datum</th><th>Laden</th><th class="n">Menge</th><th class="n">Preis</th></tr>
+    ${k.slice().reverse().map((x) => `<tr class="klickbar${x.im_zeitraum ? "" : " alt"}" data-beleg="${x.bon_id}" data-pos="${x.pos_id}" data-titel="${esc(x.laden)} · ${datum(x.datum)}" title="Original-Beleg anzeigen"><td>${datum(x.datum)} <span class="beleg-icon">🧾</span></td><td>${esc(x.laden)}</td><td class="n">${x.menge.toLocaleString("de-DE")} ${esc(x.einheit)}</td><td class="n">${eur(x.preis)}</td></tr>`).join("")}</table></div>`);
   if (pts.length > 1) lineChart($("preisChart"), pts);
 }
 
@@ -346,7 +346,7 @@ async function openBon(id) {
     <div class="actions"><button class="btn" data-beleg="${b.id}" data-titel="${esc(b.laden)} · ${datum(b.datum)}">🧾 ${String(b.message_id || "").startsWith("foto:") ? "Foto anzeigen" : "Original-Beleg anzeigen"}</button>${String(b.message_id || "").startsWith("foto:") ? `<button class="btn danger" data-bonloeschen="${b.id}">Bon löschen</button>` : ""}</div>
     ${b.pruefen ? `<div class="status error">Die Positionen ergeben ${eur(b.positionen_summe)}, der Bon sagt ${eur(b.summe)}. Vermutlich wurde eine Zeile nicht richtig gelesen.</div>` : ""}
     <div class="card"><table><tr><th>Artikel</th><th>Gruppe</th><th class="n">Preis</th></tr>
-    ${b.positionen.map((p) => `<tr class="${p.preis < 0 ? "neg" : ""}"><td>${esc(p.produkt || p.name)}${p.menge !== 1 ? `<br><small class="note">${p.menge.toLocaleString("de-DE")} ${esc(p.einheit)} × ${eur(p.einzelpreis)}</small>` : ""}</td>
+    ${b.positionen.map((p) => `<tr class="klickbar${p.preis < 0 ? " neg" : ""}" data-beleg="${b.id}" data-pos="${p.id}" data-titel="${esc(b.laden)} · ${datum(b.datum)}"><td>${esc(p.produkt || p.name)}${p.menge !== 1 ? `<br><small class="note">${p.menge.toLocaleString("de-DE")} ${esc(p.einheit)} × ${eur(p.einzelpreis)}</small>` : ""}</td>
       <td>${p.art === "artikel" ? `<button class="pill" data-gruppe-edit="${esc(p.produkt_key)}" data-name="${esc(p.produkt)}" data-current="${esc(p.gruppe)}">${esc(p.gruppe)}</button>` : `<span class="pill">${{ rabatt: "Rabatt", pfand: "Pfand", pfandrueckgabe: "Pfandrückgabe" }[p.art] || p.art}</span>`}</td>
       <td class="n">${eur(p.preis)}</td></tr>`).join("")}
     <tr><th colspan="2">Summe</th><th class="n">${eur(b.summe)}</th></tr></table></div>`);
@@ -371,15 +371,22 @@ function gruppePicker(key, name, current) {
 }
 
 // --- Original-Beleg -------------------------------------------------------------------
-async function openBeleg(id, titel) {
+async function openBeleg(id, titel, pos) {
   $("belegTitel").textContent = titel || "Original-Beleg";
   $("belegPdf").href = api(`bons/${id}/original.pdf`);
   $("belegInhalt").innerHTML = `<div class="empty">Beleg wird geladen …</div>`;
   $("beleg").hidden = false;
   try {
-    const info = await get(`bons/${id}/original`);
+    const [info, marken] = await Promise.all([get(`bons/${id}/original`), pos ? get(`bons/${id}/markierung?pos=${pos}`).catch(() => []) : []]);
     $("belegInhalt").innerHTML = Array.from({ length: info.seiten }, (_, i) =>
-      `<img src="${api(`bons/${id}/seite/${i + 1}.png?v=5`)}" alt="Seite ${i + 1}" loading="lazy">`).join("");
+      `<div class="seite"><img src="${api(`bons/${id}/seite/${i + 1}.png?v=5`)}" alt="Seite ${i + 1}">${marken.filter((m) => m.seite === i + 1).map((m) =>
+        `<span class="marke" style="left:${(m.x0 * 100 - 1.2).toFixed(2)}%;top:${(m.y0 * 100 - 0.35).toFixed(2)}%;width:${((m.x1 - m.x0) * 100 + 2.4).toFixed(2)}%;height:${((m.y1 - m.y0) * 100 + 0.7).toFixed(2)}%"></span>`).join("")}</div>`).join("");
+    const erste = $("belegInhalt").querySelector(".marke");
+    if (erste) {
+      const img = erste.parentElement.querySelector("img");
+      const zeigen = () => erste.scrollIntoView({ block: "center" });
+      img.complete ? zeigen() : img.addEventListener("load", zeigen, { once: true });
+    }
   } catch (err) {
     $("belegInhalt").innerHTML = `<div class="status error">${esc(err.message)}</div>`;
   }
@@ -389,10 +396,10 @@ function closeBeleg() { $("beleg").hidden = true; }
 // --- Ereignisse ----------------------------------------------------------------------
 document.addEventListener("click", (e) => {
   if (e.target.closest("[data-belegclose]")) { closeBeleg(); return; }
-  const bl = e.target.closest("[data-beleg]");
-  if (bl) { openBeleg(bl.dataset.beleg, bl.dataset.titel); return; }
   const ge = e.target.closest("[data-gruppe-edit]");
   if (ge) { e.stopPropagation(); gruppePicker(ge.dataset.gruppeEdit, ge.dataset.name, ge.dataset.current); return; }
+  const bl = e.target.closest("[data-beleg]");
+  if (bl) { openBeleg(bl.dataset.beleg, bl.dataset.titel, bl.dataset.pos); return; }
   const tab = e.target.closest(".tab");
   if (tab) { state.tab = tab.dataset.tab; state.gruppe = ""; state.zeitraumVonBis = null; render(); return; }
   const z = e.target.closest("[data-z]");

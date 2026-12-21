@@ -15,6 +15,7 @@ from waitress import serve
 
 from erfassen import Erfasser, produkt_key
 from foto import LAEDEN, FotoBons
+from markierung import finden, zeilen
 from store import WARENGRUPPEN, Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -268,7 +269,7 @@ def produkte():
 def produkt():
     key = request.args.get("key", "")
     info = store.one("SELECT * FROM produkte WHERE key=?", (key,)) or {"key": key, "name": key, "warengruppe": "Sonstiges"}
-    kaeufe = store.q("""SELECT b.id bon_id, b.datum, b.laden, b.filiale, p.name, p.menge, p.einheit, p.einzelpreis, p.preis
+    kaeufe = store.q("""SELECT b.id bon_id, p.id pos_id, b.datum, b.laden, b.filiale, p.name, p.menge, p.einheit, p.einzelpreis, p.preis
                         FROM positionen p JOIN bons b ON b.id=p.bon_id
                         WHERE p.produkt_key=? AND p.art='artikel' ORDER BY b.datum""", (key,))
     von, bis = zeitraum()
@@ -369,6 +370,21 @@ def original_info(bon_id):
     except Exception as err:
         return jsonify({"error": str(err)}), 400
     return jsonify({"seiten": seiten})
+
+
+@app.get("/api/bons/<int:bon_id>/markierung")
+def markierung(bon_id):
+    """Wo steht eine Position auf dem Original? Rahmen als Anteil der Seite."""
+    try:
+        pos_id = int(request.args.get("pos", "0"))
+        b = store.one("SELECT message_id FROM bons WHERE id=?", (bon_id,))
+        if not b or str(b["message_id"]).startswith("foto:"):
+            return jsonify([])  # Fotos haben keine Textpositionen
+        positionen = store.q("SELECT id, name, preis, menge FROM positionen WHERE bon_id=? ORDER BY id", (bon_id,))
+        return jsonify(finden(zeilen(erfasser.original(bon_id)), positionen, pos_id))
+    except Exception as err:
+        logging.warning("Markierung Bon %s: %s", bon_id, err)
+        return jsonify([])
 
 
 @app.get("/api/bons/<int:bon_id>/original.pdf")

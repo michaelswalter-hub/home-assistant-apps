@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Original-Beleg markiert den gewählten Artikel gelb (aus der Kaufliste eines Produkts oder per Tipp auf eine Position im Bon); Mengenzeilen wie „2 x 1,09“ werden mit markiert
+- Gilt für Bons aus Mails; fotografierte Bons haben keine Textpositionen
+
 ## 0.5.0
 
 - Bon per Foto: Knopf „📷 Bon“ öffnet Kamera oder Galerie, die KI liest Laden, Datum, Artikel und Preise (auch Aldi, Lidl, dm …)
