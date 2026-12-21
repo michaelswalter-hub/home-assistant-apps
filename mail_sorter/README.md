@@ -65,14 +65,22 @@ Die Mail-Texte gehen zum Einsortieren an Claude (Anthropic). Mails von Absendern
 Rechnungen mit PDF-Anhang, die **nach der Installation** ankommen, landen automatisch im
 Consume-Ordner von Paperless-ngx. Ältere Rechnungen kannst du in der Mail mit **An Paperless** ablegen.
 
-## Dashboard-Sensoren (MQTT)
-Läuft der Mosquitto-Broker, erscheint das Gerät **Mail-Sortierer** mit:
+## Bedienung
 
+- **Schnell-Knöpfe** unter jeder Mail: ⭐ Wichtig (setzt auch den Gmail-Stern), Werbung, Kategorie, Gelesen, Archiv
+- **Mehrere auf einmal:** oben ☑ tippen oder eine Mail lange drücken, dann unten die Aktion wählen
+- **Rückgängig:** Nach Werbung oder Kategorie erscheint unten kurz „Rückgängig“
+- Werbung und Kategorie gelten immer für den **Absender** – künftige Mails landen direkt richtig
+
+## Dashboard-Sensoren
+
+Die App schreibt diese Sensoren bei jedem Abruf nach Home Assistant:
+
+- `sensor.mail_ungelesen` – alle ungelesenen Mails (Attribute: `kategorien`, `mails`)
 - `sensor.mail_ungelesen_<konto>` – ungelesene Mails pro Konto
-- `sensor.mail_wichtig` – wichtige ungelesene Mails (Liste in den Attributen)
+- `sensor.mail_wichtig` – mit ⭐ markierte und wichtige ungelesene Mails (Liste in `mails`)
 - `sensor.mail_rechnungen` – neue Rechnungen
 - `sensor.mail_naechste_frist` – nächste Frist aus einer Mail
-- `sensor.mail_kategorien` – ungelesene Mails je Kategorie
 
 ## Geplant
 - Push-Nachrichten und Zusammenfassung morgens/abends

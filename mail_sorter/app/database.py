@@ -84,7 +84,13 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self):
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(senders)")}
+        if "starred" not in cols:
+            self._conn.execute("ALTER TABLE senders ADD COLUMN starred INTEGER DEFAULT 0")
 
     @contextmanager
     def tx(self):
@@ -129,7 +135,7 @@ class Database:
             return row
         return {
             "addr": addr, "name": None, "received": 0, "opened": 0, "replied": 0,
-            "ignored": 0, "sent_to": 0, "user_category": None, "important": None,
+            "ignored": 0, "sent_to": 0, "starred": 0, "user_category": None, "important": None,
             "ai_categories": {},
         }
 
@@ -144,7 +150,7 @@ class Database:
             if name:
                 c.execute("UPDATE senders SET name=COALESCE(name,?) WHERE addr=?", (name, addr))
             for field, amount in inc.items():
-                if field in {"received", "opened", "replied", "ignored", "sent_to"}:
+                if field in {"received", "opened", "replied", "ignored", "sent_to", "starred"}:
                     c.execute(
                         f"UPDATE senders SET {field}={field}+?, updated_at=? WHERE addr=?",
                         (amount, now(), addr),

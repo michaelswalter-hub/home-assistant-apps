@@ -1,5 +1,5 @@
 name: "Mail-Sortierer"
-version: "0.1.0"
+version: "0.2.0"
 slug: "mail_sorter"
 description: "Liest mehrere Postfächer, sortiert Mails mit Claude nach Kategorie und Wichtigkeit und lernt aus deinem Verhalten."
 init: false
@@ -15,16 +15,10 @@ panel_title: "Mails"
 panel_admin: false
 backup: hot
 homeassistant_api: true
-services:
-  - mqtt:want
 map:
   - share:rw
 options:
-  accounts:
-    - name: "Gmail"
-      provider: "gmail"
-      email: ""
-      password: ""
+  accounts: []
   anthropic_api_key: ""
   claude_model: "claude-haiku-5-5"
   poll_minutes: 5
@@ -36,11 +30,11 @@ schema:
   accounts:
     - name: str
       provider: list(gmail|gmx|webde|tonline|custom)
-      email: email
+      email: str
       password: password
       imap_host: str?
       imap_port: port?
-  anthropic_api_key: password
+  anthropic_api_key: password?
   claude_model: str
   poll_minutes: "int(1,120)"
   days_back: "int(1,365)"

@@ -37,13 +37,15 @@ def public_mail(row: dict, full: bool = False) -> dict:
         "category": row["category"] or "sonstiges", "importance": row["importance"],
         "deadline": row["deadline"], "summary": row["summary"], "classified_by": row["classified_by"],
         "attachments": json.loads(row["attachments"] or "[]"), "paperless_sent": bool(row["paperless_sent"]),
+        "flagged": bool(row["flagged"]),
     }
     if full:
         out["body"] = row["body"]
         s = db.sender(row["from_addr"])
         out["sender"] = {
             "received": s["received"], "opened": s["opened"], "replied": s["replied"],
-            "ignored": s["ignored"], "sent_to": s["sent_to"], "user_category": s["user_category"],
+            "ignored": s["ignored"], "sent_to": s["sent_to"], "starred": s.get("starred") or 0,
+            "user_category": s["user_category"],
             "important": s["important"], "auto_important": is_auto_important(s),
         }
     return out
@@ -81,14 +83,17 @@ def mails():
         params.append(request.args["category"])
     if request.args.get("unread") == "1":
         where.append("seen=0")
+    if request.args.get("starred") == "1":
+        where.append("flagged=1")
     if request.args.get("q"):
         like = f"%{request.args['q']}%"
         where.append("(subject LIKE ? OR from_name LIKE ? OR from_addr LIKE ? OR body LIKE ?)")
         params += [like] * 4
-    order = "date DESC" if request.args.get("sort") == "date" else "seen ASC, importance DESC, date DESC"
+    order = "date DESC" if request.args.get("sort") == "date" else "flagged DESC, seen ASC, importance DESC, date DESC"
     rows = db.query(f"SELECT * FROM mails WHERE {' AND '.join(where)} ORDER BY {order} LIMIT 500", params)
     counts = {r["category"] or "sonstiges": r["n"] for r in db.query(
         "SELECT category, COUNT(*) n FROM mails WHERE state='inbox' AND seen=0 GROUP BY category")}
+    counts["_starred"] = db.one("SELECT COUNT(*) n FROM mails WHERE state='inbox' AND flagged=1")["n"]
     return jsonify({"mails": [public_mail(r) for r in rows], "unread_by_category": counts})
 
 
@@ -110,6 +115,15 @@ def mail_action(mail_id):
     except Exception as err:
         logging.exception("Aktion fehlgeschlagen")
         return jsonify({"error": f"Aktion fehlgeschlagen: {err}"}), 500
+
+
+@app.post("/api/bulk")
+def bulk_action():
+    body = request.get_json(force=True) or {}
+    ids = [int(i) for i in body.get("ids") or []][:500]
+    if not ids:
+        return jsonify({"error": "Keine Mails ausgewählt"}), 400
+    return jsonify(worker.bulk(ids, body.get("action", ""), body.get("value")))
 
 
 @app.get("/api/folders/<account>")
@@ -143,7 +157,7 @@ def status():
         "SELECT classified_by, COUNT(*) n FROM mails WHERE state='inbox' GROUP BY classified_by")}
     return jsonify({
         "accounts": worker.status, "usage": usage, "cost_usd": round(cost, 4),
-        "learned_senders": learned, "classified_by": by, "mqtt": worker.sensors.client is not None,
+        "learned_senders": learned, "classified_by": by, "sensors": worker.sensors.enabled and not worker.sensors.last_error,
     })
 
 

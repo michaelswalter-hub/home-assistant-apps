@@ -2,7 +2,7 @@
 
 const api = (path) => `api/${path}`;
 const $ = (id) => document.getElementById(id);
-const state = { meta: null, category: "", mails: [], counts: {} };
+const state = { meta: null, category: "", mails: [], counts: {}, selecting: false, selected: new Set() };
 
 function esc(text) {
   return String(text ?? "").replace(/[&<>"']/g, (c) => ({
@@ -33,6 +33,23 @@ function notice(text, isError) {
   el.textContent = text;
 }
 
+// --- Kurzmeldung mit Rückgängig ---------------------------------------------
+let toastTimer = null;
+function toast(text, undo) {
+  const el = $("toast");
+  el.innerHTML = `<span>${esc(text)}</span>${undo ? `<button id="undoButton">Rückgängig</button>` : ""}`;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, undo ? 7000 : 3000);
+  if (undo) {
+    $("undoButton").addEventListener("click", async () => {
+      el.hidden = true;
+      try { await undo(); toast("Rückgängig gemacht"); } catch (err) { notice(err.message, true); }
+      loadMails();
+    });
+  }
+}
+
 function fmtDate(iso) {
   const d = new Date(iso);
   const today = new Date();
@@ -47,48 +64,84 @@ function fmtDeadline(iso) {
   return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
-function catBadge(cat) {
-  const label = state.meta.categories[cat] || cat;
-  return `<span class="badge cat" style="background:var(--c-${esc(cat)})">${esc(label)}</span>`;
-}
+const catLabel = (cat) => state.meta.categories[cat] || cat;
+const catBadge = (cat) => `<span class="badge cat" style="background:var(--c-${esc(cat)})">${esc(catLabel(cat))}</span>`;
 
 // --- Liste -----------------------------------------------------------------
 function renderChips() {
-  const total = Object.values(state.counts).reduce((a, b) => a + b, 0);
-  const chips = [["", "Alle", total], ...Object.entries(state.meta.categories).map(([k, v]) => [k, v, state.counts[k] || 0])];
+  const c = state.counts;
+  const total = Object.entries(c).filter(([k]) => !k.startsWith("_")).reduce((a, [, n]) => a + n, 0);
+  const chips = [["", "Alle", total], ["_starred", "⭐ Wichtig", c._starred || 0],
+    ...Object.entries(state.meta.categories).map(([k, v]) => [k, v, c[k] || 0])];
   $("categoryChips").innerHTML = chips.map(([key, label, n]) =>
     `<button class="chip${state.category === key ? " active" : ""}" data-cat="${esc(key)}">${esc(label)}${n ? `<span class="n">${n}</span>` : ""}</button>`
   ).join("");
 }
 
+function quickBar(m) {
+  return `<div class="quick">
+    <button class="q${m.flagged ? " on" : ""}" data-q="star" title="Wichtig">${m.flagged ? "★" : "☆"}<span>Wichtig</span></button>
+    <button class="q${m.category === "werbung" ? " on" : ""}" data-q="werbung" title="Werbung">⊘<span>Werbung</span></button>
+    <button class="q" data-q="sort" title="Kategorie">▦<span>Kategorie</span></button>
+    <button class="q" data-q="${m.seen ? "unread" : "read"}" title="${m.seen ? "Ungelesen" : "Gelesen"}">${m.seen ? "●" : "✓"}<span>${m.seen ? "Ungelesen" : "Gelesen"}</span></button>
+    <button class="q" data-q="archive" title="Archivieren">⇩<span>Archiv</span></button>
+  </div>`;
+}
+
 function renderList() {
   const list = $("mailList");
+  document.body.classList.toggle("selecting", state.selecting);
   if (!state.mails.length) {
-    list.innerHTML = `<div class="empty">Keine Mails in dieser Ansicht.</div>`;
+    list.innerHTML = `<div class="empty">Keine Mails in dieser Ansicht. 🎉</div>`;
+    renderSelectBar();
     return;
   }
   list.innerHTML = state.mails.map((m) => {
-    const imp = m.importance >= 75 ? "imp-high" : m.importance >= 55 ? "imp-mid" : "";
+    const imp = m.flagged ? "flagged" : m.importance >= 75 ? "imp-high" : m.importance >= 55 ? "imp-mid" : "";
     const badges = [catBadge(m.category)];
     if (m.deadline) badges.push(`<span class="badge deadline">bis ${fmtDeadline(m.deadline)}</span>`);
     if (state.meta.accounts.length > 1) badges.push(`<span class="badge">${esc(m.account)}</span>`);
     if (m.attachments.length) badges.push(`<span class="badge">📎 ${m.attachments.length}</span>`);
-    return `<div class="mail ${m.seen ? "" : "unread"} ${imp}" data-id="${m.id}">
+    const sel = state.selected.has(m.id);
+    return `<div class="mail ${m.seen ? "" : "unread"} ${imp}${sel ? " selected" : ""}" data-id="${m.id}">
       <div class="bar"></div>
-      <div>
-        <div class="mail-head"><span class="from">${esc(m.from_name || m.from_addr)}</span><span class="date">${fmtDate(m.date)}</span></div>
+      <div class="mail-main">
+        <div class="mail-head">
+          ${state.selecting ? `<span class="check">${sel ? "✔" : ""}</span>` : ""}
+          <span class="from">${m.flagged ? "★ " : ""}${esc(m.from_name || m.from_addr)}</span><span class="date">${fmtDate(m.date)}</span>
+        </div>
         <div class="subject">${esc(m.subject)}</div>
         <div class="preview">${esc(m.summary || m.snippet)}</div>
         <div class="badges">${badges.join("")}</div>
+        ${state.selecting ? "" : quickBar(m)}
       </div>
     </div>`;
   }).join("");
+  renderSelectBar();
+}
+
+function renderSelectBar() {
+  const bar = $("selectBar");
+  bar.hidden = !state.selecting;
+  if (!state.selecting) return;
+  const n = state.selected.size;
+  bar.innerHTML = `<div class="sel-top"><b>${n} ausgewählt</b>
+      <button class="link" data-b="all">Alle</button><button class="link" data-b="done">Fertig</button></div>
+    <div class="quick big">
+      <button class="q" data-b="star"${n ? "" : " disabled"}>★<span>Wichtig</span></button>
+      <button class="q" data-b="werbung"${n ? "" : " disabled"}>⊘<span>Werbung</span></button>
+      <button class="q" data-b="sort"${n ? "" : " disabled"}>▦<span>Kategorie</span></button>
+      <button class="q" data-b="read"${n ? "" : " disabled"}>✓<span>Gelesen</span></button>
+      <button class="q" data-b="archive"${n ? "" : " disabled"}>⇩<span>Archiv</span></button>
+      <button class="q danger" data-b="trash"${n ? "" : " disabled"}>🗑<span>Löschen</span></button>
+    </div>`;
 }
 
 let loadTimer = null;
 async function loadMails() {
   const params = new URLSearchParams();
-  if (state.category) params.set("category", state.category);
+  if (state.category === "_starred") params.set("starred", "1");
+  else if (state.category) params.set("category", state.category);
   if ($("accountSelect").value) params.set("account", $("accountSelect").value);
   if ($("unreadToggle").checked) params.set("unread", "1");
   if ($("searchInput").value.trim()) params.set("q", $("searchInput").value.trim());
@@ -97,11 +150,65 @@ async function loadMails() {
     const data = await getJSON(`mails?${params}`);
     state.mails = data.mails;
     state.counts = data.unread_by_category;
+    const ids = new Set(state.mails.map((m) => m.id));
+    state.selected = new Set([...state.selected].filter((id) => ids.has(id)));
     renderChips();
     renderList();
   } catch (err) {
     notice(err.message, true);
   }
+}
+
+// --- Aktionen ----------------------------------------------------------------
+const DONE_TEXT = {
+  star: "Wichtig-Markierung geändert", werbung: "Als Werbung markiert (auch künftig)",
+  category: "Kategorie gemerkt (auch künftig)", read: "Als gelesen markiert",
+  unread: "Als ungelesen markiert", archive: "Archiviert", trash: "In den Papierkorb gelegt",
+  important: "Gemerkt", paperless: "An Paperless übergeben",
+};
+
+async function act(id, action, value) {
+  const res = await post(`mails/${id}/action`, { action, value });
+  const undo = res.undo ? () => post(`mails/${id}/action`, res.undo) : null;
+  toast(action === "star" ? (res.flagged ? "Als wichtig markiert" : "Nicht mehr als wichtig markiert") : DONE_TEXT[action] || "Erledigt", undo);
+  return res;
+}
+
+async function quick(id, action, value) {
+  const card = document.querySelector(`.mail[data-id="${id}"]`);
+  if (card && ["archive", "trash"].includes(action)) card.classList.add("leaving");
+  try { await act(id, action, value); } catch (err) { notice(err.message, true); }
+  loadMails();
+}
+
+async function bulk(action, value) {
+  const ids = [...state.selected];
+  if (!ids.length) return;
+  if (action === "trash" && !confirm(`${ids.length} Mails in den Papierkorb legen?`)) return;
+  try {
+    const res = await post("bulk", { ids, action, value });
+    toast(`${res.done} Mails: ${DONE_TEXT[action] || "erledigt"}`.replace(" (auch künftig)", ""));
+    if (res.errors.length) notice(res.errors.join(" · "), true);
+  } catch (err) { notice(err.message, true); }
+  state.selected.clear();
+  state.selecting = false;
+  loadMails();
+}
+
+function categoryPicker(current, onPick) {
+  const el = $("picker");
+  el.innerHTML = `<div class="picker-backdrop" data-pclose></div>
+    <div class="picker-panel"><div class="picker-title">Kategorie wählen<button class="link" data-pclose>Abbrechen</button></div>
+      <div class="picker-grid">${Object.entries(state.meta.categories).map(([k, v]) =>
+        `<button class="pick${k === current ? " current" : ""}" data-pick="${esc(k)}" style="--c:var(--c-${esc(k)})">${esc(v)}</button>`).join("")}</div>
+      <p class="learn">Gilt für alle Mails dieses Absenders und wird gelernt.</p>
+    </div>`;
+  el.hidden = false;
+  el.onclick = (e) => {
+    if (e.target.closest("[data-pclose]")) { el.hidden = true; return; }
+    const b = e.target.closest("[data-pick]");
+    if (b) { el.hidden = true; onPick(b.dataset.pick); }
+  };
 }
 
 // --- Detail ----------------------------------------------------------------
@@ -116,20 +223,19 @@ function learnText(s) {
   const parts = [`${s.received} Mails erhalten`, `${s.opened} gelesen`];
   if (s.replied) parts.push(`${s.replied}× geantwortet`);
   if (s.sent_to) parts.push(`${s.sent_to}× angeschrieben`);
+  if (s.starred) parts.push(`${s.starred}× als wichtig markiert`);
   if (s.ignored) parts.push(`${s.ignored}× ungelesen weggeräumt`);
   let flag = "";
-  if (s.important === 1) flag = " · ⭐ von dir als wichtig markiert";
+  if (s.important === 1) flag = " · ⭐ wichtiger Kontakt (von dir)";
   else if (s.important === 0) flag = " · von dir als unwichtig markiert";
-  else if (s.auto_important) flag = " · ⭐ automatisch als wichtig erkannt";
+  else if (s.auto_important) flag = " · ⭐ automatisch als wichtiger Kontakt erkannt";
   return "Gelernt über diesen Absender: " + parts.join(", ") + flag;
 }
 
 async function openMail(id) {
   let m;
   try { m = await getJSON(`mails/${id}`); } catch (err) { notice(err.message, true); return; }
-  if (!m.seen) { act(m.id, "read", null, false, true); m.seen = true; }
-  const cats = Object.entries(state.meta.categories).map(([k, v]) =>
-    `<option value="${esc(k)}"${k === m.category ? " selected" : ""}>${esc(v)}</option>`).join("");
+  if (!m.seen) { post(`mails/${id}/action`, { action: "read" }).then(loadMails).catch(() => {}); m.seen = true; }
   const hasPdf = m.attachments.some((a) => a.type === "application/pdf" || a.name.toLowerCase().endsWith(".pdf"));
   const important = m.sender.important === 1 || (m.sender.important === null && m.sender.auto_important);
   openSheet(`<div class="detail" data-id="${m.id}">
@@ -137,35 +243,41 @@ async function openMail(id) {
     <h2>${esc(m.subject)}</h2>
     <div class="meta">${esc(m.from_name)} &lt;${esc(m.from_addr)}&gt; · ${new Date(m.date).toLocaleString("de-DE")}</div>
     ${m.summary ? `<div class="summary-box">${esc(m.summary)}</div>` : ""}
+    <div class="quick big">
+      <button class="q${m.flagged ? " on" : ""}" data-d="star">${m.flagged ? "★" : "☆"}<span>Wichtig</span></button>
+      <button class="q${m.category === "werbung" ? " on" : ""}" data-d="werbung">⊘<span>Werbung</span></button>
+      <button class="q" data-d="sort">▦<span>Kategorie</span></button>
+      <button class="q" data-d="unread">●<span>Ungelesen</span></button>
+      <button class="q" data-d="archive">⇩<span>Archiv</span></button>
+      <button class="q danger" data-d="trash">🗑<span>Löschen</span></button>
+    </div>
     <div class="actions">
-      <button class="btn" data-act="${m.seen ? "unread" : "read"}">${m.seen ? "Als ungelesen" : "Als gelesen"}</button>
-      <button class="btn primary" data-act="archive">Archivieren</button>
-      <button class="btn danger" data-act="trash">Papierkorb</button>
-      <button class="btn" data-act="folders">Verschieben …</button>
-      ${hasPdf ? `<button class="btn" data-act="paperless"${m.paperless_sent ? " disabled" : ""}>${m.paperless_sent ? "In Paperless ✓" : "An Paperless"}</button>` : ""}
+      <button class="btn" data-d="important" data-value="${important ? "nein" : "ja"}">${important ? "⭐ Wichtiger Kontakt" : "☆ Absender als wichtigen Kontakt merken"}</button>
+      <button class="btn" data-d="folders">Verschieben …</button>
+      ${hasPdf ? `<button class="btn" data-d="paperless"${m.paperless_sent ? " disabled" : ""}>${m.paperless_sent ? "In Paperless ✓" : "An Paperless"}</button>` : ""}
     </div>
     <div id="moveRow" class="row" hidden></div>
-    <div class="row">
-      <label>Kategorie <select id="catSelect">${cats}</select></label>
-      <button class="btn" data-act="important" data-value="${important ? "nein" : "ja"}">${important ? "⭐ Wichtiger Kontakt" : "☆ Als wichtig merken"}</button>
-    </div>
     <div class="learn">${esc(learnText(m.sender))}</div>
     ${m.attachments.length ? `<div class="learn">📎 ${m.attachments.map((a) => esc(a.name)).join(", ")}</div>` : ""}
     <div class="body">${esc(m.body || m.snippet)}</div>
   </div>`);
-  $("catSelect").addEventListener("change", (e) => act(m.id, "category", e.target.value, false));
+  $("sheetContent").dataset.account = m.account;
+  $("sheetContent").dataset.category = m.category;
 }
 
-async function act(id, action, value, close = true, quiet = false) {
-  try {
-    await post(`mails/${id}/action`, { action, value });
-    if (!quiet) notice(action === "category" ? "Kategorie gemerkt – gilt ab jetzt für diesen Absender." : "");
-    if (close) closeSheet();
-    else if (!quiet && ["important", "read", "unread", "paperless"].includes(action)) openMail(id);
-    loadMails();
-  } catch (err) {
-    notice(err.message, true);
+async function detailAction(id, action, value) {
+  if (action === "sort") {
+    categoryPicker($("sheetContent").dataset.category, async (cat) => {
+      try { await act(id, "category", cat); } catch (err) { notice(err.message, true); }
+      loadMails(); openMail(id);
+    });
+    return;
   }
+  if (action === "folders") { showFolders(id, $("sheetContent").dataset.account); return; }
+  if (action === "trash" && !confirm("In den Papierkorb legen?")) return;
+  try { await act(id, action, value); } catch (err) { notice(err.message, true); return; }
+  loadMails();
+  if (["archive", "trash", "move", "unread"].includes(action)) closeSheet(); else openMail(id);
 }
 
 async function showFolders(id, account) {
@@ -177,7 +289,7 @@ async function showFolders(id, account) {
     row.innerHTML = `<select id="folderSelect">${folders.map((f) =>
       `<option value="${esc(f.raw)}">${esc(f.name)}</option>`).join("")}</select>
       <button class="btn primary" id="moveGo">Verschieben</button>`;
-    $("moveGo").addEventListener("click", () => act(id, "move", $("folderSelect").value));
+    $("moveGo").addEventListener("click", () => detailAction(id, "move", $("folderSelect").value));
   } catch (err) {
     row.textContent = err.message;
   }
@@ -216,22 +328,27 @@ async function openSettings() {
       <div class="stat"><b>${by.claude || 0}</b>von Claude sortiert</div>
       <div class="stat"><b>${(by.gelernt || 0) + (by.du || 0)}</b>ohne KI (gelernt)</div>
       <div class="stat"><b>${st.learned_senders}</b>Absender mit eigener Regel</div>
-      <div class="stat"><b>${st.mqtt ? "an" : "aus"}</b>Dashboard-Sensoren</div>
+      <div class="stat"><b>${st.sensors ? "an" : "aus"}</b>Dashboard-Sensoren</div>
     </div>
-    ${(by.fehler || by["ohne KI"]) ? `<div class="actions"><button class="btn" id="reclassify">Unsortierte Mails nochmal sortieren</button></div>` : ""}
+    ${(by.fehler || by["ohne KI"]) ? `<div class="actions"><button class="btn" id="reclassify">${(by.fehler || 0) + (by["ohne KI"] || 0)} unsortierte Mails nochmal sortieren</button></div>` : ""}
     <h3>Absender</h3>
-    <p class="learn">⭐ = wichtiger Kontakt (Push, oben in der Liste). Die Kategorie hier gilt fest für alle Mails dieses Absenders.</p>
+    <p class="learn">⭐ = wichtiger Kontakt (oben in der Liste). Die Kategorie hier gilt fest für alle Mails dieses Absenders.</p>
     ${rows || `<p class="learn">Noch nichts gelernt.</p>`}
   </div>`);
   const re = $("reclassify");
-  if (re) re.addEventListener("click", async () => { re.disabled = true; await post("reclassify"); closeSheet(); loadMails(); });
+  if (re) re.addEventListener("click", async () => { re.disabled = true; re.textContent = "Wird sortiert …"; await post("reclassify"); closeSheet(); loadMails(); });
 }
 
 async function updateSender(addr, body) {
-  try { await post("senders", { addr, ...body }); } catch (err) { notice(err.message, true); }
+  try { await post("senders", { addr, ...body }); toast("Gemerkt"); } catch (err) { notice(err.message, true); }
 }
 
 // --- Ereignisse ------------------------------------------------------------
+function toggleSelect(id) {
+  if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+  renderList();
+}
+
 function bind() {
   $("categoryChips").addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
@@ -239,27 +356,69 @@ function bind() {
     state.category = chip.dataset.cat;
     loadMails();
   });
-  $("mailList").addEventListener("click", (e) => {
+
+  // Antippen öffnet, langes Drücken startet die Auswahl
+  let pressTimer = null, pressed = false;
+  const list = $("mailList");
+  list.addEventListener("pointerdown", (e) => {
     const card = e.target.closest(".mail");
-    if (card) openMail(card.dataset.id);
+    if (!card || e.target.closest(".q")) return;
+    pressed = false;
+    pressTimer = setTimeout(() => {
+      pressed = true;
+      state.selecting = true;
+      state.selected.add(Number(card.dataset.id));
+      if (navigator.vibrate) navigator.vibrate(20);
+      renderList();
+    }, 500);
   });
+  ["pointerup", "pointerleave", "pointercancel", "scroll"].forEach((ev) =>
+    list.addEventListener(ev, () => clearTimeout(pressTimer), { passive: true }));
+  list.addEventListener("contextmenu", (e) => { if (e.target.closest(".mail")) e.preventDefault(); });
+  list.addEventListener("click", (e) => {
+    if (pressed) { pressed = false; return; }
+    const card = e.target.closest(".mail");
+    if (!card) return;
+    const id = Number(card.dataset.id);
+    const q = e.target.closest("[data-q]");
+    if (q) {
+      const action = q.dataset.q;
+      if (action === "sort") {
+        const m = state.mails.find((x) => x.id === id);
+        categoryPicker(m && m.category, (cat) => quick(id, "category", cat));
+      } else {
+        quick(id, action);
+      }
+      return;
+    }
+    if (state.selecting) toggleSelect(id); else openMail(id);
+  });
+
+  $("selectButton").addEventListener("click", () => {
+    state.selecting = !state.selecting;
+    state.selected.clear();
+    renderList();
+  });
+  $("selectBar").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-b]");
+    if (!b || b.disabled) return;
+    const action = b.dataset.b;
+    if (action === "done") { state.selecting = false; state.selected.clear(); renderList(); return; }
+    if (action === "all") { state.mails.forEach((m) => state.selected.add(m.id)); renderList(); return; }
+    if (action === "sort") { categoryPicker(null, (cat) => bulk("category", cat)); return; }
+    if (action === "star") { bulk("star", "1"); return; }
+    bulk(action);
+  });
+
   $("searchInput").addEventListener("input", () => { clearTimeout(loadTimer); loadTimer = setTimeout(loadMails, 300); });
   ["accountSelect", "unreadToggle", "sortSelect"].forEach((id) => $(id).addEventListener("change", loadMails));
+
   $("sheet").addEventListener("click", (e) => {
     if (e.target.closest("[data-close]")) { closeSheet(); return; }
-    const btn = e.target.closest("[data-act]");
+    const btn = e.target.closest("[data-d]");
     const detail = e.target.closest(".detail");
     if (btn && detail) {
-      const id = detail.dataset.id;
-      const action = btn.dataset.act;
-      if (action === "folders") {
-        const m = state.mails.find((x) => String(x.id) === id);
-        showFolders(id, m ? m.account : state.meta.accounts[0]);
-        return;
-      }
-      if (action === "trash" && !confirm("In den Papierkorb legen?")) return;
-      btn.disabled = true;
-      act(id, action, btn.dataset.value || null, ["archive", "trash"].includes(action));
+      detailAction(Number(detail.dataset.id), btn.dataset.d, btn.dataset.value || null);
       return;
     }
     const star = e.target.closest("[data-star]");
@@ -276,7 +435,9 @@ function bind() {
       updateSender(e.target.closest(".sender").dataset.addr, { user_category: e.target.value || null });
     }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeSheet(); $("picker").hidden = true; }
+  });
   $("settingsButton").addEventListener("click", openSettings);
   $("syncButton").addEventListener("click", async () => {
     const b = $("syncButton");
@@ -298,7 +459,7 @@ async function init() {
   if (!state.meta.accounts.length) notice("Noch kein Postfach eingetragen. Trage deine Konten in Home Assistant unter Einstellungen → Apps → Mail-Sortierer → Konfiguration ein.");
   else if (!state.meta.ai) notice("Kein Claude-API-Schlüssel eingetragen – Mails werden nur nach gelernten Regeln sortiert.");
   await loadMails();
-  setInterval(loadMails, 60000);
+  setInterval(() => { if (!state.selecting && $("sheet").hidden) loadMails(); }, 60000);
 }
 
 init();
