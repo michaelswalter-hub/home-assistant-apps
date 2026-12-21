@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Sortierung (Wichtigste/Neueste zuerst) und Konto-Filter werden gemerkt
+
 ## 0.5.2
 
 - „‹ Zurück“-Knopf, wenn die App aus einem Dashboard geöffnet wird (Link mit `?zurueck=/pfad`)

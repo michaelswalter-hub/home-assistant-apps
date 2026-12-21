@@ -535,7 +535,10 @@ function bind() {
   });
 
   $("searchInput").addEventListener("input", () => { clearTimeout(loadTimer); loadTimer = setTimeout(loadMails, 300); });
-  ["accountSelect", "sortSelect"].forEach((id) => $(id).addEventListener("change", loadMails));
+  ["accountSelect", "sortSelect"].forEach((id) => $(id).addEventListener("change", () => {
+    try { localStorage.setItem(`mail_${id}`, $(id).value); } catch (e) { /* egal */ }
+    loadMails();
+  }));
   $("readToggle").addEventListener("change", () => {
     try { localStorage.setItem("mail_show_read", $("readToggle").checked ? "1" : "0"); } catch (e) { /* egal */ }
     loadMails();
@@ -617,6 +620,12 @@ async function init() {
     return;
   }
   $("accountSelect").innerHTML += state.meta.accounts.map((a) => `<option>${esc(a)}</option>`).join("");
+  try {
+    ["accountSelect", "sortSelect"].forEach((id) => {
+      const v = localStorage.getItem(`mail_${id}`);
+      if (v !== null && [...$(id).options].some((o) => o.value === v)) $(id).value = v;
+    });
+  } catch (e) { /* egal */ }
   if (!state.meta.accounts.length) notice("Noch kein Postfach eingetragen. Trage deine Konten in Home Assistant unter Einstellungen → Apps → Mail-Sortierer → Konfiguration ein.");
   else if (!state.meta.ai) notice("Kein Claude-API-Schlüssel eingetragen – Mails werden nur nach gelernten Regeln sortiert.");
   await loadMails();
