@@ -86,6 +86,10 @@ class Sensors:
         per_cat = {r["category"] or "sonstiges": r["n"] for r in db.query(
             "SELECT category, COUNT(*) n FROM mails WHERE state='inbox' AND seen=0 GROUP BY category")}
         newest = db.query("SELECT * FROM mails WHERE state='inbox' AND seen=0 ORDER BY date DESC LIMIT 8")
+        import categories
+        info = {c["key"]: {"name": c["label"], "farbe": c["color"]} for c in categories.store.all()}
+        auswahl = categories.store.auswahl()
         self._send("sensor.mail_ungelesen", sum(per_cat.values()), {
             **common, "friendly_name": "Ungelesene Mails", "icon": "mdi:email-multiple",
-            "kategorien": per_cat, "mails": short(newest)})
+            "kategorien": per_cat, "kategorie_info": info, "auswahl": auswahl,
+            "auswahl_ungelesen": sum(n for k, n in per_cat.items() if k in auswahl), "mails": short(newest)})

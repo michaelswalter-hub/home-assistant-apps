@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Kategorien in der App anpassen (✎ Anpassen): Name, Farbe, Reihenfolge, Wichtigkeit, Beschreibung für Claude
+- Eigene Kategorien anlegen und löschen; „Alle Mails neu einsortieren“
+- „Automatisch gelesen“ jetzt pro Kategorie in der App (die Option `auto_read` dient nur noch als Startwert)
+- Neue Startansicht „Meine Auswahl“: nur ausgewählte Kategorien plus alle mit ⭐
+- Dashboard-Sensor liefert Namen und Farben der Kategorien mit
+
 ## 0.4.2
 
 - Kategorie-Pillen in der Farbe ihrer Kategorie

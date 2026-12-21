@@ -9,7 +9,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from classifier import CATEGORIES, DEFAULT_IMPORTANCE, Claude, adjust_importance, rule_category
+import categories
+from classifier import Claude, adjust_importance, rule_category
 from database import Database, now
 from mailbox import Mailbox, pdf_attachments
 from sensors import Sensors
@@ -59,12 +60,12 @@ class Worker:
                 except Exception as err:
                     log.exception("Abgleich %s fehlgeschlagen", acc["name"])
                     self.status[acc["name"]] = {"state": "fehler", "at": now(), "error": str(err)[:300]}
-            if first and self.claude.enabled:
-                first = False
-                try:  # Mails, die früher nicht sortiert werden konnten, nachholen
-                    self.reclassify_pending()
+            if self.claude.enabled:
+                try:  # Mails, die noch nicht (oder neu) sortiert werden müssen
+                    self.reclassify_pending(limit=None if first else 300)
                 except Exception:
                     log.exception("Nachsortieren fehlgeschlagen")
+                first = False
             self.sensors.publish(self.db, self.accounts)
             self.wake.wait(int(self.options.get("poll_minutes", 5)) * 60)
             self.wake.clear()
@@ -124,7 +125,7 @@ class Worker:
         Zählt nicht als „geöffnet“, damit das Lernen nicht verfälscht wird.
         Mit Stern markierte und wichtige Mails (z. B. „Backup fehlgeschlagen“) bleiben unangetastet.
         """
-        cats = [c for c in self.options.get("auto_read", []) if c in CATEGORIES]
+        cats = categories.store.auto_read()
         if not cats:
             return 0
         rows = self.db.query(
@@ -201,7 +202,7 @@ class Worker:
             sender = self.db.sender(row["from_addr"])
             cat = rule_category(sender)
             if cat:
-                self._store_class(row, sender, cat, DEFAULT_IMPORTANCE[cat], None, None, "gelernt")
+                self._store_class(row, sender, cat, categories.store.importance(cat), None, None, "gelernt")
             elif self.claude.enabled:
                 need_ai.append(row)
             else:
@@ -234,6 +235,45 @@ class Worker:
                   deadline=deadline, summary=summary, classified_by=by)
         row.update(category=category, importance=importance, deadline=deadline, summary=summary)
 
+    # --- Kategorien ändern -------------------------------------------------
+    def delete_category(self, key: str) -> int:
+        categories.store.delete(key)
+        with self.db.tx() as c:
+            c.execute("UPDATE senders SET user_category=NULL WHERE user_category=?", (key,))
+            n = c.execute("UPDATE mails SET category=?, classified_by='neu' WHERE category=? AND state='inbox'",
+                          (categories.FALLBACK, key)).rowcount
+        for s in self.db.query("SELECT addr, ai_categories FROM senders WHERE ai_categories LIKE ?", (f'%"{key}"%',)):
+            cats = json.loads(s["ai_categories"] or "{}")
+            cats.pop(key, None)
+            with self.db.tx() as c:
+                c.execute("UPDATE senders SET ai_categories=? WHERE addr=?", (json.dumps(cats), s["addr"]))
+        self.wake.set()
+        return n
+
+    def resort_all(self) -> int:
+        """Alle Mails (außer von dir festgelegte) neu einsortieren, z. B. nach neuen Kategorien."""
+        with self.db.tx() as c:
+            c.execute("UPDATE senders SET ai_categories='{}'")
+            n = c.execute("UPDATE mails SET classified_by='neu' WHERE state='inbox' "
+                          "AND COALESCE(classified_by,'') <> 'du'").rowcount
+        self.wake.set()
+        return n
+
+    def apply_category_settings(self, key: str):
+        """Nach Änderung von Wichtigkeit oder „automatisch gelesen“ sofort anwenden."""
+        base = categories.store.importance(key)
+        for r in self.db.query("SELECT id, from_addr, classified_by, base_importance FROM mails "
+                               "WHERE category=? AND state='inbox'", (key,)):
+            b = base if r["classified_by"] in ("du", "gelernt") else (r["base_importance"] or base)
+            self._set(r["id"], importance=adjust_importance(b, key, self.db.sender(r["from_addr"])))
+        if key in categories.store.auto_read():
+            for acc in self.accounts:
+                try:
+                    self.auto_read(acc)
+                except Exception:
+                    log.exception("Automatisch lesen fehlgeschlagen")
+        self.wake_sensors()
+
     def _migrate_system(self):
         """0.4.0: neue Kategorie „Systemmeldungen“ – bisher „Sonstiges“ einmal neu einordnen."""
         if self.db.get("migrated_system"):
@@ -248,9 +288,10 @@ class Worker:
                       "AND classified_by IN ('claude','gelernt')")
         self.db.set("migrated_system", now())
 
-    def reclassify_pending(self):
+    def reclassify_pending(self, limit: int | None = None):
         self._migrate_system()
-        rows = self.db.query("SELECT * FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI')")
+        sql = "SELECT * FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI','neu') ORDER BY date DESC"
+        rows = self.db.query(sql + (f" LIMIT {int(limit)}" if limit else ""))
         if rows:
             log.info("Sortiere %d Mails nach", len(rows))
         self._classify(rows)
@@ -295,8 +336,9 @@ class Worker:
     def _recategorize(self, from_addr: str, category: str, by: str):
         sender = self.db.sender(from_addr)
         for r in self.db.query("SELECT id FROM mails WHERE from_addr=? AND state='inbox'", (from_addr,)):
-            imp = adjust_importance(DEFAULT_IMPORTANCE[category], category, sender)
-            self._set(r["id"], category=category, importance=imp, base_importance=DEFAULT_IMPORTANCE[category],
+            base = categories.store.importance(category)
+            imp = adjust_importance(base, category, sender)
+            self._set(r["id"], category=category, importance=imp, base_importance=base,
                       classified_by=by)
 
     def _imap(self, row: dict, fn):
@@ -313,7 +355,7 @@ class Worker:
 
         if action in {"category", "werbung"}:
             new = "werbung" if action == "werbung" else value
-            if new not in CATEGORIES:
+            if not categories.store.valid(new):
                 raise ValueError("Unbekannte Kategorie")
             prev_rule = self.db.sender(row["from_addr"])["user_category"]
             result["undo"] = {"action": "undo_category", "value": json.dumps(
@@ -323,7 +365,7 @@ class Worker:
                           (row["from_addr"], row["subject"], row["category"], new, now()))
             self.db.set_sender(row["from_addr"], user_category=new)
             self._recategorize(row["from_addr"], new, "du")
-            if new in self.options.get("auto_read", []):
+            if new in categories.store.auto_read():
                 threading.Thread(target=self.auto_read, args=(self.account(row["account"]),), daemon=True).start()
             elif action == "werbung" and not row["seen"]:
                 self._imap(row, lambda mb, f: mb.set_flag(row["uid"], "\\Seen", True))
@@ -331,7 +373,7 @@ class Worker:
 
         elif action == "undo_category":
             info = json.loads(value or "{}")
-            cat = info.get("category") if info.get("category") in CATEGORIES else "sonstiges"
+            cat = info.get("category") if categories.store.valid(info.get("category")) else categories.FALLBACK
             self.db.set_sender(row["from_addr"], user_category=info.get("rule"))
             with self.db.tx() as c:
                 c.execute("DELETE FROM corrections WHERE id=(SELECT MAX(id) FROM corrections WHERE from_addr=?)",
