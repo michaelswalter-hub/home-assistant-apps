@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Ausgaben-Diagramm nach Warengruppen gestapelt (7 größte Gruppen farbig, Rest grau), mit Legende und Aufteilung im Tooltip
+- Runde Achsenwerte
+- Monat oder Woche antippen: darunter die Aufteilung nach Warengruppen in den Diagrammfarben; Gruppe antippen zeigt deren Produkte im Zeitraum
+
 ## 0.1.2
 
 - Zahlungszeilen (EdekaApp, Bar, EC-Karte …) zählen nicht mehr als Rabatt
