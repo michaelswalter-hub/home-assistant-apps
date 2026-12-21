@@ -1,0 +1,268 @@
+"""Kassenbons: Web-Oberfläche (Ingress) und Auswertungen."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+from datetime import date, timedelta
+from pathlib import Path
+
+from flask import Flask, jsonify, request, send_from_directory
+from waitress import serve
+
+from erfassen import Erfasser, produkt_key
+from store import WARENGRUPPEN, Store
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+DATA = Path(os.environ.get("BON_DATA_DIR", "/data/bons"))
+DATA.mkdir(parents=True, exist_ok=True)
+STATIC = Path(__file__).parent / "static"
+
+
+def load_options() -> dict:
+    try:
+        return json.loads(Path("/data/options.json").read_text())
+    except Exception:
+        return {}
+
+
+store = Store(DATA / "bons.db")
+erfasser = Erfasser(store, load_options())
+app = Flask(__name__, static_folder=None)
+app.json.sort_keys = False
+INGRESS_IPS = {"172.30.32.2", "127.0.0.1"}
+
+
+@app.before_request
+def guard():
+    if request.remote_addr not in INGRESS_IPS:
+        return jsonify({"error": "Kein Zugriff"}), 403
+    return None
+
+
+@app.get("/")
+def index():
+    return send_from_directory(STATIC, "index.html")
+
+
+@app.get("/static/<path:name>")
+def static_files(name):
+    resp = send_from_directory(STATIC, name)
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+# --- Zeitraum ---------------------------------------------------------------------
+def zeitraum() -> tuple[str, str]:
+    heute = date.today()
+    z = request.args.get("zeitraum", "monat")
+    if z == "vormonat":
+        ende = heute.replace(day=1) - timedelta(days=1)
+        return ende.replace(day=1).isoformat(), ende.isoformat()
+    if z == "3monate":
+        return (heute - timedelta(days=92)).isoformat(), heute.isoformat()
+    if z == "jahr":
+        return (heute - timedelta(days=365)).isoformat(), heute.isoformat()
+    if z == "alles":
+        return "0000-01-01", "9999-12-31"
+    return heute.replace(day=1).isoformat(), heute.isoformat()
+
+
+def laden_filter() -> tuple[str, list]:
+    laden = request.args.get("laden")
+    return ("AND b.laden=?", [laden.upper()]) if laden else ("", [])
+
+
+# --- Status ---------------------------------------------------------------------------
+@app.get("/api/status")
+def status():
+    u = store.get("usage", {"input": 0, "output": 0})
+    return jsonify({
+        "erfasser": erfasser.status,
+        "bons": store.one("SELECT COUNT(*) n FROM bons")["n"],
+        "pruefen": store.one("SELECT COUNT(*) n FROM bons WHERE pruefen=1")["n"],
+        "ohne_bon": store.one("SELECT COUNT(*) n FROM gesehen WHERE ergebnis='kein_bon'")["n"],
+        "fehler": store.one("SELECT COUNT(*) n FROM gesehen WHERE ergebnis LIKE 'fehler%'")["n"],
+        "kosten_usd": round(u["input"] / 1e6 * 0.10 + u["output"] / 1e6 * 0.50, 3),
+        "laeden": [r["laden"] for r in store.q("SELECT DISTINCT laden FROM bons ORDER BY laden")],
+        "warengruppen": WARENGRUPPEN,
+        "ki": bool(erfasser.api_key),
+    })
+
+
+@app.post("/api/sync")
+def sync():
+    threading.Thread(target=erfasser.lauf, daemon=True).start()
+    return jsonify({"ok": True})
+
+
+# --- Übersicht ----------------------------------------------------------------
+@app.get("/api/uebersicht")
+def uebersicht():
+    lf, lp = laden_filter()
+    art = request.args.get("raster", "monat")
+    heute = date.today()
+    if art == "woche":
+        start = heute - timedelta(days=heute.weekday()) - timedelta(weeks=11)
+        rows = store.q(f"SELECT b.datum, b.summe FROM bons b WHERE b.datum>=? {lf}", (start.isoformat(), *lp))
+        buckets = {}
+        for i in range(12):
+            d = start + timedelta(weeks=i)
+            buckets[d.isoformat()] = {"label": f"KW {d.isocalendar()[1]}", "von": d.isoformat(), "summe": 0.0, "anzahl": 0}
+        for r in rows:
+            d = date.fromisoformat(r["datum"])
+            k = (d - timedelta(days=d.weekday())).isoformat()
+            if k in buckets:
+                buckets[k]["summe"] += r["summe"] or 0
+                buckets[k]["anzahl"] += 1
+    else:
+        y, m = heute.year, heute.month
+        keys = []
+        for _ in range(12):
+            keys.append(f"{y:04d}-{m:02d}")
+            m -= 1
+            if m == 0:
+                y, m = y - 1, 12
+        keys.reverse()
+        names = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
+        buckets = {k: {"label": f"{names[int(k[5:]) - 1]} {k[2:4]}", "von": k + "-01", "summe": 0.0, "anzahl": 0} for k in keys}
+        for r in store.q(f"SELECT b.datum, b.summe FROM bons b WHERE b.datum>=? {lf}", (keys[0] + "-01", *lp)):
+            k = r["datum"][:7]
+            if k in buckets:
+                buckets[k]["summe"] += r["summe"] or 0
+                buckets[k]["anzahl"] += 1
+    reihe = [{**v, "summe": round(v["summe"], 2)} for v in buckets.values()]
+
+    monat = heute.replace(day=1)
+    vormonat_ende = monat - timedelta(days=1)
+    vormonat = vormonat_ende.replace(day=1)
+    tag_im_monat = heute.day
+    # Fair vergleichen: Vormonat bis zum gleichen Tag
+    vergleich_ende = vormonat.replace(day=min(tag_im_monat, vormonat_ende.day))
+
+    def summe(von, bis):
+        r = store.one(f"SELECT COALESCE(SUM(b.summe),0) s, COUNT(*) n FROM bons b WHERE b.datum>=? AND b.datum<=? {lf}",
+                      (von.isoformat(), bis.isoformat(), *lp))
+        return round(r["s"], 2), r["n"]
+
+    akt, n_akt = summe(monat, heute)
+    vor_bis_heute, _ = summe(vormonat, vergleich_ende)
+    vor_ganz, n_vor = summe(vormonat, vormonat_ende)
+    schnitt = store.one(f"SELECT AVG(b.summe) a FROM bons b WHERE b.datum>=? {lf}",
+                        ((heute - timedelta(days=90)).isoformat(), *lp))["a"]
+    return jsonify({
+        "reihe": reihe,
+        "monat": {"summe": akt, "einkaeufe": n_akt, "vormonat_bis_heute": vor_bis_heute,
+                  "vormonat": vor_ganz, "einkaeufe_vormonat": n_vor},
+        "schnitt_einkauf": round(schnitt or 0, 2),
+    })
+
+
+# --- Warengruppen --------------------------------------------------------------------
+@app.get("/api/warengruppen")
+def warengruppen():
+    von, bis = zeitraum()
+    lf, lp = laden_filter()
+    rows = store.q(f"""
+        SELECT COALESCE(pr.warengruppe, 'Sonstiges') gruppe, SUM(p.preis) summe, COUNT(*) anzahl
+        FROM positionen p JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
+        WHERE p.art='artikel' AND b.datum>=? AND b.datum<=? {lf}
+        GROUP BY gruppe ORDER BY summe DESC""", (von, bis, *lp))
+    extra = store.q(f"""SELECT p.art, SUM(p.preis) summe FROM positionen p JOIN bons b ON b.id=p.bon_id
+        WHERE p.art<>'artikel' AND b.datum>=? AND b.datum<=? {lf} GROUP BY p.art""", (von, bis, *lp))
+    return jsonify({"von": von, "bis": bis,
+                    "gruppen": [{**r, "summe": round(r["summe"] or 0, 2)} for r in rows],
+                    "extra": {r["art"]: round(r["summe"] or 0, 2) for r in extra}})
+
+
+# --- Produkte ---------------------------------------------------------------------------
+@app.get("/api/produkte")
+def produkte():
+    von, bis = zeitraum()
+    lf, lp = laden_filter()
+    where, params = "", []
+    if request.args.get("gruppe"):
+        where += " AND COALESCE(pr.warengruppe,'Sonstiges')=?"
+        params.append(request.args["gruppe"])
+    if request.args.get("q"):
+        where += " AND (p.produkt LIKE ? OR p.name LIKE ?)"
+        params += [f"%{request.args['q']}%"] * 2
+    rows = store.q(f"""
+        SELECT p.produkt_key key, COALESCE(pr.name, MAX(p.produkt)) name,
+               COALESCE(pr.warengruppe,'Sonstiges') gruppe, COALESCE(pr.von_dir,0) von_dir,
+               COUNT(DISTINCT p.bon_id) kaeufe, SUM(p.menge) menge, SUM(p.preis) summe, MAX(b.datum) zuletzt
+        FROM positionen p JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
+        WHERE p.art='artikel' AND b.datum>=? AND b.datum<=? {lf} {where}
+        GROUP BY p.produkt_key""", (von, bis, *lp, *params))
+    # Preisentwicklung über die ganze Zeit (Einzelpreis: erster und letzter Kauf)
+    preise = {}
+    for r in store.q("""SELECT p.produkt_key key, p.einzelpreis ep, b.datum FROM positionen p JOIN bons b ON b.id=p.bon_id
+                        WHERE p.art='artikel' AND p.einzelpreis IS NOT NULL ORDER BY b.datum"""):
+        e = preise.setdefault(r["key"], {"erster": r["ep"], "erster_datum": r["datum"]})
+        e["letzter"], e["letzter_datum"] = r["ep"], r["datum"]
+    out = []
+    for r in rows:
+        p = preise.get(r["key"], {})
+        aend = None
+        if p.get("erster") and p.get("letzter") and p["erster_datum"] != p["letzter_datum"]:
+            aend = round((p["letzter"] - p["erster"]) / p["erster"] * 100, 1)
+        out.append({**r, "summe": round(r["summe"] or 0, 2), "menge": round(r["menge"] or 0, 3),
+                    "preis_aktuell": p.get("letzter"), "preis_erster": p.get("erster"),
+                    "preis_seit": p.get("erster_datum"), "preis_aenderung": aend})
+    sort = request.args.get("sort", "summe")
+    key = {"summe": lambda x: -x["summe"], "kaeufe": lambda x: -x["kaeufe"],
+           "preis": lambda x: -(x["preis_aenderung"] if x["preis_aenderung"] is not None else -999),
+           "name": lambda x: x["name"].lower()}.get(sort, lambda x: -x["summe"])
+    out.sort(key=key)
+    return jsonify(out[:500])
+
+
+@app.get("/api/produkt")
+def produkt():
+    key = request.args.get("key", "")
+    info = store.one("SELECT * FROM produkte WHERE key=?", (key,)) or {"key": key, "name": key, "warengruppe": "Sonstiges"}
+    kaeufe = store.q("""SELECT b.id bon_id, b.datum, b.laden, b.filiale, p.name, p.menge, p.einheit, p.einzelpreis, p.preis
+                        FROM positionen p JOIN bons b ON b.id=p.bon_id
+                        WHERE p.produkt_key=? AND p.art='artikel' ORDER BY b.datum""", (key,))
+    return jsonify({"info": info, "kaeufe": kaeufe})
+
+
+@app.post("/api/produkt")
+def produkt_aendern():
+    body = request.get_json(force=True) or {}
+    key = produkt_key(body.get("key", ""))
+    gruppe = body.get("warengruppe")
+    if gruppe not in WARENGRUPPEN:
+        return jsonify({"error": "Unbekannte Warengruppe"}), 400
+    with store.tx() as c:
+        c.execute("INSERT INTO produkte(key,name,warengruppe,von_dir) VALUES(?,?,?,1) "
+                  "ON CONFLICT(key) DO UPDATE SET warengruppe=excluded.warengruppe, von_dir=1",
+                  (key, body.get("name") or key, gruppe))
+    return jsonify({"ok": True})
+
+
+# --- Bons -----------------------------------------------------------------------------
+@app.get("/api/bons")
+def bons():
+    von, bis = zeitraum()
+    lf, lp = laden_filter()
+    rows = store.q(f"""SELECT b.*, (SELECT COUNT(*) FROM positionen p WHERE p.bon_id=b.id AND p.art='artikel') artikel
+                       FROM bons b WHERE b.datum>=? AND b.datum<=? {lf} ORDER BY b.datum DESC, b.uhrzeit DESC""",
+                   (von, bis, *lp))
+    return jsonify(rows)
+
+
+@app.get("/api/bons/<int:bon_id>")
+def bon(bon_id):
+    b = store.one("SELECT * FROM bons WHERE id=?", (bon_id,))
+    if not b:
+        return jsonify({"error": "Nicht gefunden"}), 404
+    b["positionen"] = store.q("""SELECT p.*, COALESCE(pr.warengruppe,'Sonstiges') gruppe FROM positionen p
+                                 LEFT JOIN produkte pr ON pr.key=p.produkt_key WHERE p.bon_id=? ORDER BY p.id""", (bon_id,))
+    return jsonify(b)
+
+
+if __name__ == "__main__":
+    erfasser.start()
+    serve(app, host="0.0.0.0", port=8099, threads=6)

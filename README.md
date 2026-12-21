@@ -122,3 +122,7 @@ PWA/iPhone-Unterstützung: Manifest, eigenes App-Icon und Standalone-Meta-Tags. 
 ## Mail-Sortierer
 
 Liest Gmail und GMX/Web.de, sortiert Mails mit Claude nach Kategorie und Wichtigkeit, lernt aus deinem Verhalten und legt Rechnungen in Paperless ab. Einrichtung siehe [mail_sorter/README.md](mail_sorter/README.md).
+
+## Kassenbons
+
+Wertet die Kassenbons aus den Mails aus (EDEKA, REWE): Ausgaben, Warengruppen, Produkte und Preise. Braucht den Mail-Sortierer ab 0.7.0. Einrichtung siehe [kassenbons/README.md](kassenbons/README.md).
