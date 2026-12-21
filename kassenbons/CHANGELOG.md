@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Bon per Foto: Knopf „📷 Bon“ öffnet Kamera oder Galerie, die KI liest Laden, Datum, Artikel und Preise (auch Aldi, Lidl, dm …)
+- Vor dem Speichern prüfen und korrigieren: Positionen, Preise, Warengruppen, Summen-Abgleich, Hinweis auf doppelte Bons
+- Lange Bons: mehrere Fotos möglich, hohe Fotos werden für die KI in überlappende Teile zerlegt
+- Fotos werden als Beleg gespeichert; fotografierte Bons lassen sich wieder löschen
+- Link mit `?foto=1` öffnet direkt die Aufnahme (für Dashboards)
+
 ## 0.4.1
 
 - Beleg-Vorschau zeigt wieder den Text: Schrift (Liberation Mono als Ersatz für Courier) ergänzt, alte leere Vorschaubilder werden neu erzeugt

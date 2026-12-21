@@ -14,6 +14,7 @@ from pypdf import PdfReader
 from waitress import serve
 
 from erfassen import Erfasser, produkt_key
+from foto import LAEDEN, FotoBons
 from store import WARENGRUPPEN, Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -31,6 +32,7 @@ def load_options() -> dict:
 
 store = Store(DATA / "bons.db")
 erfasser = Erfasser(store, load_options())
+fotos = FotoBons(erfasser, DATA)
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False
 INGRESS_IPS = {"172.30.32.2", "127.0.0.1"}
@@ -100,6 +102,7 @@ def status():
         "fehler": store.one("SELECT COUNT(*) n FROM gesehen WHERE ergebnis LIKE 'fehler%'")["n"],
         "kosten_usd": round(u["input"] / 1e6 * 0.10 + u["output"] / 1e6 * 0.50, 3),
         "laeden": [r["laden"] for r in store.q("SELECT DISTINCT laden FROM bons ORDER BY laden")],
+        "laeden_vorschlag": LAEDEN,
         "warengruppen": WARENGRUPPEN,
         "ki": bool(erfasser.api_key),
     })
@@ -310,6 +313,49 @@ def bon(bon_id):
     b["positionen"] = store.q("""SELECT p.*, COALESCE(pr.warengruppe,'Sonstiges') gruppe FROM positionen p
                                  LEFT JOIN produkte pr ON pr.key=p.produkt_key WHERE p.bon_id=? ORDER BY p.id""", (bon_id,))
     return jsonify(b)
+
+
+# --- Bon per Foto ------------------------------------------------------------------
+@app.post("/api/foto/lesen")
+def foto_lesen():
+    originale = [f.read() for f in request.files.getlist("bild")]
+    teile = [f.read() for f in request.files.getlist("teil")]
+    try:
+        return jsonify(fotos.lesen(originale, teile))
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    except Exception as err:
+        logging.exception("Foto lesen")
+        return jsonify({"error": f"Lesen fehlgeschlagen: {str(err)[:200]}"}), 500
+
+
+@app.post("/api/foto/<entwurf>/speichern")
+def foto_speichern(entwurf):
+    try:
+        bon_id = fotos.speichern(entwurf, (request.get_json(silent=True) or {}).get("bon") or {})
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    _sensor_wecken()
+    return jsonify({"ok": True, "id": bon_id})
+
+
+@app.post("/api/foto/<entwurf>/verwerfen")
+def foto_verwerfen(entwurf):
+    try:
+        fotos.verwerfen(entwurf)
+    except ValueError:
+        pass
+    return jsonify({"ok": True})
+
+
+@app.delete("/api/bons/<int:bon_id>")
+def bon_loeschen(bon_id):
+    try:
+        fotos.loeschen(bon_id)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    _sensor_wecken()
+    return jsonify({"ok": True})
 
 
 # --- Original-Beleg -----------------------------------------------------------------

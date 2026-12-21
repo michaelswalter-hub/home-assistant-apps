@@ -1,5 +1,5 @@
 name: "Kassenbons"
-version: "0.4.1"
+version: "0.5.0"
 slug: "kassenbons"
 description: "Wertet Kassenbons aus deinen Mails aus (EDEKA, REWE): Ausgaben, Warengruppen, Produkte und Preise."
 init: false

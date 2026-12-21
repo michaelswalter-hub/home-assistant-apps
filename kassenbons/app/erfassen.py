@@ -147,15 +147,16 @@ class Erfasser:
                 return zweit
         return bon
 
-    def _zerlegen(self, text: str, hinweis: str = "") -> dict:
+    def _zerlegen(self, text: str, hinweis: str = "", inhalt: list | None = None, system: str = PROMPT) -> dict:
         if not self.api_key:
             raise RuntimeError("Kein Claude-API-Schlüssel eingetragen")
         resp = requests.post(
             API_URL,
             headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": self.model, "max_tokens": 8000, "system": PROMPT, "tools": [TOOL],
+            json={"model": self.model, "max_tokens": 8000, "system": system, "tools": [TOOL],
                   "tool_choice": {"type": "tool", "name": "bon"},
-                  "messages": [{"role": "user", "content": f"<bon>\n{text[:12000]}\n</bon>" + (f"\n\n{hinweis}" if hinweis else "")}]},
+                  "messages": [{"role": "user", "content": inhalt if inhalt is not None else
+                                (f"<bon>\n{text[:12000]}\n</bon>" + (f"\n\n{hinweis}" if hinweis else ""))}]},
             timeout=180,
         )
         if resp.status_code != 200:

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kassenbons</title>
-  <link rel="stylesheet" href="static/styles.css?v=0.4.0">
+  <link rel="stylesheet" href="static/styles.css?v=0.5.0">
 </head>
 <body>
   <header class="topbar">
@@ -13,6 +13,7 @@
       <p class="eyebrow">HOME ASSISTANT</p>
       <h1>Kassenbons</h1>
     </div>
+    <button id="fotoButton" class="foto-button" title="Bon fotografieren" aria-label="Bon fotografieren">📷 <span>Bon</span></button>
     <button id="syncButton" class="icon-button" title="Neue Bons suchen" aria-label="Neue Bons suchen">⟳</button>
   </header>
 
@@ -44,6 +45,7 @@
     </article>
   </div>
   <div id="picker" class="picker" hidden></div>
+  <input id="fotoInput" type="file" accept="image/*" multiple hidden>
 
   <div id="beleg" class="beleg" hidden>
     <div class="beleg-backdrop" data-belegclose></div>
@@ -53,6 +55,6 @@
     </div>
   </div>
 
-  <script src="static/app.js?v=0.4.0"></script>
+  <script src="static/app.js?v=0.5.0"></script>
 </body>
 </html>
