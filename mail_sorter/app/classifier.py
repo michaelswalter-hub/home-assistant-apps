@@ -17,6 +17,7 @@ CATEGORIES = {
     "konto": "Konto & Sicherheit",
     "newsletter": "Newsletter",
     "werbung": "Werbung",
+    "system": "Systemmeldungen",
     "sonstiges": "Sonstiges",
 }
 # Bei diesen Kategorien reicht der Absender – der Inhalt ändert wenig.
@@ -37,6 +38,7 @@ Kategorien:
 - konto: Login-Hinweise, Passwort, Sicherheitswarnungen, Konto-Änderungen
 - newsletter: abonnierte Inhalte, Infobriefe, Vereins-/Schulmitteilungen ohne Handlungsbedarf
 - werbung: Angebote, Rabatte, Marketing
+- system: automatische Meldungen von Servern, Geräten und Diensten (Backups, Monitoring, Updates, Cron-Jobs, NAS, Router, Proxmox, Smart Home, CI, Speicherplatz). Läuft alles normal: importance 0-20. Meldet sie einen Fehler, Ausfall oder dringenden Handlungsbedarf: importance 70-90.
 - sonstiges: alles andere
 
 importance: 90-100 dringend und persönlich (Mahnung, Frist bald, wichtige Person); 60-89 sollte heute gelesen werden; 30-59 normal; 0-29 kann warten oder ignoriert werden.
@@ -113,7 +115,7 @@ def is_auto_important(sender: dict) -> bool:
 
 DEFAULT_IMPORTANCE = {
     "persoenlich": 70, "rechnung": 70, "termin": 70, "versand": 45,
-    "konto": 50, "newsletter": 20, "werbung": 10, "sonstiges": 35,
+    "konto": 50, "newsletter": 20, "werbung": 10, "system": 15, "sonstiges": 35,
 }
 
 

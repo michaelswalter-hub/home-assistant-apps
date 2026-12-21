@@ -46,6 +46,7 @@ notify_service: mobile_app_iphone_von_miwa
 auto_read:               # diese Kategorien automatisch als gelesen markieren
   - werbung
   - newsletter
+  - system
 ```
 
 Bei `provider: custom` zusätzlich `imap_host` (und ggf. `imap_port`) angeben.
