@@ -71,10 +71,11 @@ const catBadge = (cat) => `<span class="badge cat" style="background:var(--c-${e
 function renderChips() {
   const c = state.counts;
   const total = Object.entries(c).filter(([k]) => !k.startsWith("_")).reduce((a, [, n]) => a + n, 0);
-  const chips = [["", "Alle", total], ["_starred", "⭐ Wichtig", c._starred || 0],
+  const chips = [["", "Alle", total], ["_starred", "★ Wichtig", c._starred || 0],
     ...Object.entries(state.meta.categories).map(([k, v]) => [k, v, c[k] || 0])];
+  const color = (key) => key === "" ? "var(--accent)" : key === "_starred" ? "#f5a524" : `var(--c-${key})`;
   $("categoryChips").innerHTML = chips.map(([key, label, n]) =>
-    `<button class="chip${state.category === key ? " active" : ""}" data-cat="${esc(key)}">${esc(label)}${n ? `<span class="n">${n}</span>` : ""}</button>`
+    `<button class="chip${state.category === key ? " active" : ""}" data-cat="${esc(key)}" style="--c:${color(key)}">${esc(label)}${n ? `<span class="n">${n}</span>` : ""}</button>`
   ).join("");
 }
 
@@ -92,7 +93,7 @@ function renderList() {
   const list = $("mailList");
   document.body.classList.toggle("selecting", state.selecting);
   if (!state.mails.length) {
-    list.innerHTML = `<div class="empty">Keine Mails in dieser Ansicht. 🎉</div>`;
+    list.innerHTML = `<div class="empty">${$("readToggle").checked ? "Keine Mails in dieser Ansicht." : "Keine ungelesenen Mails 🎉<br><small>Schalte „Gelesene anzeigen“ ein, um alle zu sehen.</small>"}</div>`;
     renderSelectBar();
     return;
   }
@@ -143,7 +144,7 @@ async function loadMails() {
   if (state.category === "_starred") params.set("starred", "1");
   else if (state.category) params.set("category", state.category);
   if ($("accountSelect").value) params.set("account", $("accountSelect").value);
-  if ($("unreadToggle").checked) params.set("unread", "1");
+  if (!$("readToggle").checked) params.set("unread", "1");
   if ($("searchInput").value.trim()) params.set("q", $("searchInput").value.trim());
   params.set("sort", $("sortSelect").value);
   try {
@@ -411,7 +412,11 @@ function bind() {
   });
 
   $("searchInput").addEventListener("input", () => { clearTimeout(loadTimer); loadTimer = setTimeout(loadMails, 300); });
-  ["accountSelect", "unreadToggle", "sortSelect"].forEach((id) => $(id).addEventListener("change", loadMails));
+  ["accountSelect", "sortSelect"].forEach((id) => $(id).addEventListener("change", loadMails));
+  $("readToggle").addEventListener("change", () => {
+    try { localStorage.setItem("mail_show_read", $("readToggle").checked ? "1" : "0"); } catch (e) { /* egal */ }
+    loadMails();
+  });
 
   $("sheet").addEventListener("click", (e) => {
     if (e.target.closest("[data-close]")) { closeSheet(); return; }
@@ -448,6 +453,7 @@ function bind() {
 }
 
 async function init() {
+  try { const v = localStorage.getItem("mail_show_read"); if (v !== null) $("readToggle").checked = v === "1"; } catch (e) { /* egal */ }
   bind();
   try {
     state.meta = await getJSON("meta");

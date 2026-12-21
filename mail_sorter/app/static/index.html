@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mails</title>
-  <link rel="stylesheet" href="static/styles.css?v=0.4.1">
+  <link rel="stylesheet" href="static/styles.css?v=0.4.2">
 </head>
 <body>
   <header class="topbar">
@@ -27,7 +27,7 @@
       </label>
       <div class="filters">
         <select id="accountSelect" aria-label="Konto"><option value="">Alle Konten</option></select>
-        <label class="toggle"><input id="unreadToggle" type="checkbox"> Nur ungelesen</label>
+        <label class="switch"><input id="readToggle" type="checkbox" checked><span class="slider"></span>Gelesene anzeigen</label>
         <select id="sortSelect" aria-label="Sortierung">
           <option value="importance">Wichtigste zuerst</option>
           <option value="date">Neueste zuerst</option>
@@ -52,6 +52,6 @@
     </article>
   </div>
 
-  <script src="static/app.js?v=0.4.1"></script>
+  <script src="static/app.js?v=0.4.2"></script>
 </body>
 </html>
