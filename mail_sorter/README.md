@@ -43,7 +43,7 @@ days_back: 30            # wie weit zurück angezeigt wird
 paperless_enabled: true
 paperless_consume_dir: /share/paperless-ngx/consume
 notify_service: mobile_app_iphone_von_miwa
-auto_read:               # diese Kategorien automatisch als gelesen markieren
+auto_read:               # Startwert – danach in der App unter ✎ Anpassen einstellbar
   - werbung
   - newsletter
   - system
@@ -70,6 +70,9 @@ Rechnungen mit PDF-Anhang, die **nach der Installation** ankommen, landen automa
 Consume-Ordner von Paperless-ngx. Ältere Rechnungen kannst du in der Mail mit **An Paperless** ablegen.
 
 ## Bedienung
+
+- **Meine Auswahl:** Startansicht mit nur den Kategorien, die du unter ✎ Anpassen auswählst (plus alle mit ⭐)
+- **✎ Anpassen:** Kategorien umbenennen, umfärben, sortieren, anlegen, löschen; pro Kategorie „automatisch gelesen“
 
 - **Schnell-Knöpfe** unter jeder Mail: ⭐ Wichtig (setzt auch den Gmail-Stern), Werbung, Kategorie, Gelesen, Archiv
 - **Mehrere auf einmal:** oben ☑ tippen oder eine Mail lange drücken, dann unten die Aktion wählen

@@ -4,13 +4,15 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from datetime import date
 from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 from waitress import serve
 
-from classifier import CATEGORIES, is_auto_important
+import categories
+from classifier import is_auto_important
 from database import Database
 from worker import Worker, load_options
 
@@ -24,7 +26,9 @@ STATIC = Path(__file__).parent / "static"
 PRICE_IN, PRICE_OUT = 0.10, 0.50
 
 db = Database(DATA_DIR / "mail.db")
-worker = Worker(db, load_options())
+OPTIONS = load_options()
+categories.store = categories.CategoryStore(db, OPTIONS.get("auto_read", ["werbung", "newsletter", "system"]))
+worker = Worker(db, OPTIONS)
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False  # Kategorien in fester Reihenfolge
 
@@ -66,7 +70,8 @@ def static_files(name):
 @app.get("/api/meta")
 def meta():
     return jsonify({
-        "categories": CATEGORIES,
+        "categories": categories.store.labels(),
+        "category_list": categories.store.all(),
         "accounts": [a["name"] for a in worker.accounts],
         "ai": worker.claude.enabled,
     })
@@ -78,7 +83,11 @@ def mails():
     if request.args.get("account"):
         where.append("account=?")
         params.append(request.args["account"])
-    if request.args.get("category"):
+    if request.args.get("auswahl") == "1":
+        keys = categories.store.auswahl() or ["-"]
+        where.append(f"(category IN ({','.join('?' * len(keys))}) OR flagged=1)")
+        params += keys
+    elif request.args.get("category"):
         where.append("category=?")
         params.append(request.args["category"])
     if request.args.get("unread") == "1":
@@ -94,6 +103,10 @@ def mails():
     counts = {r["category"] or "sonstiges": r["n"] for r in db.query(
         "SELECT category, COUNT(*) n FROM mails WHERE state='inbox' AND seen=0 GROUP BY category")}
     counts["_starred"] = db.one("SELECT COUNT(*) n FROM mails WHERE state='inbox' AND flagged=1")["n"]
+    keys = categories.store.auswahl() or ["-"]
+    counts["_auswahl"] = db.one(
+        f"SELECT COUNT(*) n FROM mails WHERE state='inbox' AND seen=0 AND (category IN ({','.join('?' * len(keys))}) OR flagged=1)",
+        keys)["n"]
     return jsonify({"mails": [public_mail(r) for r in rows], "unread_by_category": counts})
 
 
@@ -124,6 +137,45 @@ def bulk_action():
     if not ids:
         return jsonify({"error": "Keine Mails ausgewählt"}), 400
     return jsonify(worker.bulk(ids, body.get("action", ""), body.get("value")))
+
+
+@app.get("/api/categories")
+def list_categories():
+    return jsonify(categories.store.all())
+
+
+@app.post("/api/categories")
+def save_category():
+    body = request.get_json(force=True) or {}
+    try:
+        cat = categories.store.save(body)
+    except (KeyError, ValueError) as err:
+        return jsonify({"error": str(err)}), 400
+    if body.get("key") and any(k in body for k in ("importance", "auto_read")):
+        threading.Thread(target=worker.apply_category_settings, args=(cat["key"],), daemon=True).start()
+    elif any(k in body for k in ("label", "color", "auswahl")):
+        worker.wake_sensors()
+    return jsonify(cat)
+
+
+@app.post("/api/categories/<key>/move")
+def move_category(key):
+    categories.store.move(key, -1 if (request.get_json(force=True) or {}).get("dir") == "up" else 1)
+    return jsonify({"ok": True})
+
+
+@app.delete("/api/categories/<key>")
+def delete_category(key):
+    try:
+        n = worker.delete_category(key)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    return jsonify({"ok": True, "neu_zu_sortieren": n})
+
+
+@app.post("/api/resort")
+def resort():
+    return jsonify({"ok": True, "neu_zu_sortieren": worker.resort_all()})
 
 
 @app.get("/api/folders/<account>")
@@ -157,7 +209,8 @@ def status():
         "SELECT classified_by, COUNT(*) n FROM mails WHERE state='inbox' GROUP BY classified_by")}
     return jsonify({
         "accounts": worker.status, "usage": usage, "cost_usd": round(cost, 4),
-        "learned_senders": learned, "classified_by": by, "sensors": worker.sensors.enabled and not worker.sensors.last_error,
+        "learned_senders": learned, "classified_by": by,
+        "pending": db.one("SELECT COUNT(*) n FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI','neu')")["n"], "sensors": worker.sensors.enabled and not worker.sensors.last_error,
     })
 
 
@@ -189,7 +242,7 @@ def update_sender():
         fields["important"] = {True: 1, False: 0, None: None}.get(body["important"])
     if "user_category" in body:
         cat = body["user_category"]
-        fields["user_category"] = cat if cat in CATEGORIES else None
+        fields["user_category"] = cat if categories.store.valid(cat) else None
     db.set_sender(addr, **fields)
     return jsonify({"ok": True})
 

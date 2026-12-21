@@ -2,7 +2,7 @@
 
 const api = (path) => `api/${path}`;
 const $ = (id) => document.getElementById(id);
-const state = { meta: null, category: "", mails: [], counts: {}, selecting: false, selected: new Set() };
+const state = { meta: null, category: "_auswahl", mails: [], counts: {}, selecting: false, selected: new Set() };
 
 function esc(text) {
   return String(text ?? "").replace(/[&<>"']/g, (c) => ({
@@ -68,15 +68,31 @@ const catLabel = (cat) => state.meta.categories[cat] || cat;
 const catBadge = (cat) => `<span class="badge cat" style="background:var(--c-${esc(cat)})">${esc(catLabel(cat))}</span>`;
 
 // --- Liste -----------------------------------------------------------------
+function hasAuswahl() { return state.meta.category_list.some((c) => c.auswahl); }
+
 function renderChips() {
   const c = state.counts;
   const total = Object.entries(c).filter(([k]) => !k.startsWith("_")).reduce((a, [, n]) => a + n, 0);
-  const chips = [["", "Alle", total], ["_starred", "★ Wichtig", c._starred || 0],
-    ...Object.entries(state.meta.categories).map(([k, v]) => [k, v, c[k] || 0])];
-  const color = (key) => key === "" ? "var(--accent)" : key === "_starred" ? "#f5a524" : `var(--c-${key})`;
+  const chips = [];
+  if (hasAuswahl()) chips.push(["_auswahl", "Meine Auswahl", c._auswahl || 0]);
+  chips.push(["", "Alle", total], ["_starred", "★ Wichtig", c._starred || 0]);
+  state.meta.category_list.forEach((k) => chips.push([k.key, k.label, c[k.key] || 0]));
+  const color = (key) => key === "" || key === "_auswahl" ? "var(--accent)" : key === "_starred" ? "#f5a524" : `var(--c-${key})`;
   $("categoryChips").innerHTML = chips.map(([key, label, n]) =>
     `<button class="chip${state.category === key ? " active" : ""}" data-cat="${esc(key)}" style="--c:${color(key)}">${esc(label)}${n ? `<span class="n">${n}</span>` : ""}</button>`
-  ).join("");
+  ).join("") + `<button class="chip edit" data-edit="1" title="Kategorien anpassen">✎ Anpassen</button>`;
+}
+
+function applyColors() {
+  const root = document.documentElement;
+  state.meta.category_list.forEach((c) => root.style.setProperty(`--c-${c.key}`, c.color));
+}
+
+async function reloadMeta() {
+  state.meta = await getJSON("meta");
+  applyColors();
+  if (state.category === "_auswahl" && !hasAuswahl()) state.category = "";
+  if (state.category && !state.category.startsWith("_") && !state.meta.categories[state.category]) state.category = "";
 }
 
 function quickBar(m) {
@@ -142,6 +158,7 @@ let loadTimer = null;
 async function loadMails() {
   const params = new URLSearchParams();
   if (state.category === "_starred") params.set("starred", "1");
+  else if (state.category === "_auswahl") params.set("auswahl", "1");
   else if (state.category) params.set("category", state.category);
   if ($("accountSelect").value) params.set("account", $("accountSelect").value);
   if (!$("readToggle").checked) params.set("unread", "1");
@@ -332,16 +349,117 @@ async function openSettings() {
       <div class="stat"><b>${st.sensors ? "an" : "aus"}</b>Dashboard-Sensoren</div>
     </div>
     ${(by.fehler || by["ohne KI"]) ? `<div class="actions"><button class="btn" id="reclassify">${(by.fehler || 0) + (by["ohne KI"] || 0)} unsortierte Mails nochmal sortieren</button></div>` : ""}
+    <div class="actions"><button class="btn" id="openCats">Kategorien anpassen …</button></div>
     <h3>Absender</h3>
     <p class="learn">⭐ = wichtiger Kontakt (oben in der Liste). Die Kategorie hier gilt fest für alle Mails dieses Absenders.</p>
     ${rows || `<p class="learn">Noch nichts gelernt.</p>`}
   </div>`);
+  $("openCats").addEventListener("click", openCategories);
   const re = $("reclassify");
   if (re) re.addEventListener("click", async () => { re.disabled = true; re.textContent = "Wird sortiert …"; await post("reclassify"); closeSheet(); loadMails(); });
 }
 
 async function updateSender(addr, body) {
   try { await post("senders", { addr, ...body }); toast("Gemerkt"); } catch (err) { notice(err.message, true); }
+}
+
+// --- Kategorien anpassen ----------------------------------------------------
+const IMP = [[10, "niedrig"], [40, "normal"], [70, "hoch"]];
+function impSelect(v) {
+  const near = IMP.reduce((a, b) => Math.abs(b[0] - v) < Math.abs(a[0] - v) ? b : a)[0];
+  return `<select data-f="importance">${IMP.map(([n, l]) => `<option value="${n}"${n === near ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+}
+
+async function openCategories() {
+  let cats, st;
+  try { [cats, st] = await Promise.all([getJSON("categories"), getJSON("status")]); } catch (err) { notice(err.message, true); return; }
+  const rows = cats.map((c, i) => `<div class="cat-row" data-key="${esc(c.key)}" style="--c:${esc(c.color)}">
+      <div class="cat-top">
+        <input type="color" data-f="color" value="${esc(c.color)}" title="Farbe">
+        <input type="text" data-f="label" value="${esc(c.label)}" maxlength="40">
+        <button class="mini" data-move="up"${i === 0 ? " disabled" : ""} title="Nach oben">↑</button>
+        <button class="mini" data-move="down"${i === cats.length - 1 ? " disabled" : ""} title="Nach unten">↓</button>
+        ${c.key === "sonstiges" ? "" : `<button class="mini danger" data-del title="Löschen">🗑</button>`}
+      </div>
+      <div class="cat-opts">
+        <label class="switch small"><input type="checkbox" data-f="auswahl"${c.auswahl ? " checked" : ""}><span class="slider"></span>In „Meine Auswahl“</label>
+        <label class="switch small"><input type="checkbox" data-f="auto_read"${c.auto_read ? " checked" : ""}><span class="slider"></span>Automatisch gelesen</label>
+        <label class="imp">Wichtigkeit ${impSelect(c.importance)}</label>
+      </div>
+      <details${c.builtin ? "" : " open"}><summary>Beschreibung für Claude</summary>
+        <textarea data-f="desc" rows="2" maxlength="400" placeholder="Welche Mails gehören hierher? z. B. „Mails von Schule und Kindergarten“">${esc(c.desc || "")}</textarea>
+      </details>
+    </div>`).join("");
+  const cost = Math.max(0.01, (st.pending + 1200) * 0.00012).toFixed(2);
+  openSheet(`<div class="panel cats">
+    <h2>Kategorien</h2>
+    <p class="learn">Änderungen werden sofort gespeichert. Die Beschreibung sagt Claude, welche Mails in die Kategorie gehören.</p>
+    ${rows}
+    <div class="cat-new">
+      <input type="text" id="newCatName" placeholder="Neue Kategorie, z. B. Schule" maxlength="40">
+      <button class="btn primary" id="newCatAdd">＋ Anlegen</button>
+    </div>
+    <h3>Neu einsortieren</h3>
+    <p class="learn">Nach neuen oder geänderten Kategorien kann Claude alle Mails im Zeitraum neu einordnen. Deine eigenen Festlegungen bleiben. Kosten etwa ${cost} $.${st.pending ? ` Gerade warten ${st.pending} Mails aufs Sortieren.` : ""}</p>
+    <div class="actions"><button class="btn" id="resortAll">Alle Mails neu einsortieren</button></div>
+  </div>`);
+}
+
+async function saveCategory(key, field, value) {
+  try {
+    await post("categories", { key, [field]: value });
+    await reloadMeta();
+    renderChips(); renderList();
+    toast(field === "auto_read" && value ? "Gespeichert – passende Mails werden als gelesen markiert" : "Gespeichert");
+    if (field === "auto_read" || field === "importance") setTimeout(loadMails, 2500);
+  } catch (err) { notice(err.message, true); }
+}
+
+function bindCategories() {
+  const sheet = $("sheet");
+  sheet.addEventListener("change", (e) => {
+    const row = e.target.closest(".cat-row");
+    if (!row || !e.target.dataset.f) return;
+    const f = e.target.dataset.f;
+    const v = e.target.type === "checkbox" ? e.target.checked : f === "importance" ? Number(e.target.value) : e.target.value;
+    if (f === "label" && !String(v).trim()) return;
+    if (f === "color") row.style.setProperty("--c", v);
+    saveCategory(row.dataset.key, f, v);
+  });
+  sheet.addEventListener("click", async (e) => {
+    const row = e.target.closest(".cat-row");
+    const mv = e.target.closest("[data-move]");
+    if (row && mv) {
+      await post(`categories/${encodeURIComponent(row.dataset.key)}/move`, { dir: mv.dataset.move });
+      await reloadMeta(); renderChips(); openCategories(); return;
+    }
+    if (row && e.target.closest("[data-del]")) {
+      const name = row.querySelector('[data-f="label"]').value;
+      if (!confirm(`Kategorie „${name}“ löschen? Ihre Mails werden von Claude neu einsortiert.`)) return;
+      try {
+        await getJSON(`categories/${encodeURIComponent(row.dataset.key)}`, { method: "DELETE" });
+        await reloadMeta(); renderChips(); openCategories(); loadMails(); toast("Kategorie gelöscht");
+      } catch (err) { notice(err.message, true); }
+      return;
+    }
+    if (e.target.id === "newCatAdd") {
+      const name = $("newCatName").value.trim();
+      if (!name) { $("newCatName").focus(); return; }
+      try {
+        await post("categories", { label: name });
+        await reloadMeta(); renderChips(); openCategories();
+        toast("Angelegt – trag eine Beschreibung ein und sortiere dann neu ein");
+      } catch (err) { notice(err.message, true); }
+      return;
+    }
+    if (e.target.id === "resortAll") {
+      if (!confirm("Alle Mails im Zeitraum von Claude neu einsortieren lassen?")) return;
+      e.target.disabled = true;
+      try { const r = await post("resort"); toast(`${r.neu_zu_sortieren} Mails werden neu einsortiert – dauert ein paar Minuten`); closeSheet(); }
+      catch (err) { notice(err.message, true); }
+    }
+  });
+  sheet.addEventListener("keydown", (e) => { if (e.target.id === "newCatName" && e.key === "Enter") $("newCatAdd").click(); });
 }
 
 // --- Ereignisse ------------------------------------------------------------
@@ -351,10 +469,13 @@ function toggleSelect(id) {
 }
 
 function bind() {
+  bindCategories();
   $("categoryChips").addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
     if (!chip) return;
+    if (chip.dataset.edit) { openCategories(); return; }
     state.category = chip.dataset.cat;
+    try { localStorage.setItem("mail_chip", state.category); } catch (err) { /* egal */ }
     loadMails();
   });
 
@@ -453,10 +574,13 @@ function bind() {
 }
 
 async function init() {
-  try { const v = localStorage.getItem("mail_show_read"); if (v !== null) $("readToggle").checked = v === "1"; } catch (e) { /* egal */ }
+  try {
+    const v = localStorage.getItem("mail_show_read"); if (v !== null) $("readToggle").checked = v === "1";
+    const c = localStorage.getItem("mail_chip"); if (c !== null) state.category = c;
+  } catch (e) { /* egal */ }
   bind();
   try {
-    state.meta = await getJSON("meta");
+    await reloadMeta();
   } catch (err) {
     notice(err.message, true);
     return;
