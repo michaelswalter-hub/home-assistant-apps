@@ -122,13 +122,13 @@ class Worker:
         """Ungelesene Mails der gewählten Kategorien (z. B. Werbung) als gelesen markieren.
 
         Zählt nicht als „geöffnet“, damit das Lernen nicht verfälscht wird.
-        Mit Stern markierte Mails bleiben unangetastet.
+        Mit Stern markierte und wichtige Mails (z. B. „Backup fehlgeschlagen“) bleiben unangetastet.
         """
         cats = [c for c in self.options.get("auto_read", []) if c in CATEGORIES]
         if not cats:
             return 0
         rows = self.db.query(
-            f"SELECT id, folder, uid FROM mails WHERE account=? AND state='inbox' AND seen=0 AND flagged=0 "
+            f"SELECT id, folder, uid FROM mails WHERE account=? AND state='inbox' AND seen=0 AND flagged=0 AND importance<60 "
             f"AND category IN ({','.join('?' * len(cats))})", (acc["name"], *cats))
         if not rows:
             return 0
@@ -234,7 +234,22 @@ class Worker:
                   deadline=deadline, summary=summary, classified_by=by)
         row.update(category=category, importance=importance, deadline=deadline, summary=summary)
 
+    def _migrate_system(self):
+        """0.4.0: neue Kategorie „Systemmeldungen“ – bisher „Sonstiges“ einmal neu einordnen."""
+        if self.db.get("migrated_system"):
+            return
+        for s in self.db.query("SELECT addr, ai_categories FROM senders WHERE ai_categories LIKE '%sonstiges%'"):
+            cats = json.loads(s["ai_categories"] or "{}")
+            cats.pop("sonstiges", None)
+            with self.db.tx() as c:
+                c.execute("UPDATE senders SET ai_categories=? WHERE addr=?", (json.dumps(cats), s["addr"]))
+        with self.db.tx() as c:
+            c.execute("UPDATE mails SET classified_by='fehler' WHERE state='inbox' AND category='sonstiges' "
+                      "AND classified_by IN ('claude','gelernt')")
+        self.db.set("migrated_system", now())
+
     def reclassify_pending(self):
+        self._migrate_system()
         rows = self.db.query("SELECT * FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI')")
         if rows:
             log.info("Sortiere %d Mails nach", len(rows))

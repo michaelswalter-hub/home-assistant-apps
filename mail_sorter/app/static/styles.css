@@ -18,6 +18,7 @@
   --c-konto: #8d6e63;
   --c-newsletter: #2fa46b;
   --c-werbung: #9aa3ad;
+  --c-system: #14b8a6;
   --c-sonstiges: #68717d;
 }
 @media (prefers-color-scheme: dark) {

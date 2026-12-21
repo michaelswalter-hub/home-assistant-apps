@@ -1,5 +1,5 @@
 name: "Mail-Sortierer"
-version: "0.3.0"
+version: "0.4.0"
 slug: "mail_sorter"
 description: "Liest mehrere Postfächer, sortiert Mails mit Claude nach Kategorie und Wichtigkeit und lernt aus deinem Verhalten."
 init: false
@@ -29,6 +29,7 @@ options:
   auto_read:
     - werbung
     - newsletter
+    - system
 schema:
   accounts:
     - name: str
@@ -45,4 +46,4 @@ schema:
   paperless_consume_dir: str
   notify_service: str?
   auto_read:
-    - "list(persoenlich|rechnung|versand|termin|konto|newsletter|werbung|sonstiges)"
+    - "list(persoenlich|rechnung|versand|termin|konto|newsletter|werbung|system|sonstiges)"

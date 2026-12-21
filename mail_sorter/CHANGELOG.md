@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Neue Kategorie „Systemmeldungen“ (Backups, Monitoring, Updates, Geräte, Server)
+- Systemmeldungen werden automatisch gelesen – außer sie melden einen Fehler
+- Automatisches Lesen lässt wichtige Mails (Wichtigkeit ab 60) generell ungelesen
+- Bisher als „Sonstiges“ eingeordnete Mails werden einmal neu sortiert
+
 ## 0.3.0
 
 - Werbung und Newsletter werden automatisch als gelesen markiert (auch in Gmail)
