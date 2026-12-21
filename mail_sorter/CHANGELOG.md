@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Kategorie-Pillen in der Farbe ihrer Kategorie
+- Schalter „Gelesene anzeigen“ statt „Nur ungelesen“; die Einstellung wird gemerkt
+
 ## 0.4.1
 
 - Leerer schwarzer Balken (ausgeblendete Meldung) unten entfernt
