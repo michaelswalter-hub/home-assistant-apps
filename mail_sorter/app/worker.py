@@ -49,6 +49,7 @@ class Worker:
         threading.Thread(target=self._loop, name="sync", daemon=True).start()
 
     def _loop(self):
+        first = True
         while True:
             for acc in self.accounts:
                 self.status[acc["name"]] = {"state": "läuft", "since": now()}
@@ -58,10 +59,13 @@ class Worker:
                 except Exception as err:
                     log.exception("Abgleich %s fehlgeschlagen", acc["name"])
                     self.status[acc["name"]] = {"state": "fehler", "at": now(), "error": str(err)[:300]}
-            try:
-                self.sensors.publish(self.db, self.accounts)
-            except Exception:
-                log.exception("Sensoren konnten nicht gemeldet werden")
+            if first and self.claude.enabled:
+                first = False
+                try:  # Mails, die früher nicht sortiert werden konnten, nachholen
+                    self.reclassify_pending()
+                except Exception:
+                    log.exception("Nachsortieren fehlgeschlagen")
+            self.sensors.publish(self.db, self.accounts)
             self.wake.wait(int(self.options.get("poll_minutes", 5)) * 60)
             self.wake.clear()
 
@@ -139,12 +143,18 @@ class Worker:
             if not cur.rowcount:
                 return None
             mail_id = cur.lastrowid
-        self.db.bump_sender(mail["from_addr"], mail["from_name"], received=1, opened=seen, replied=answered)
+        self.db.bump_sender(mail["from_addr"], mail["from_name"], received=1, opened=seen, replied=answered,
+                            starred=int("\\Flagged" in fl))
         return self.db.one("SELECT * FROM mails WHERE id=?", (mail_id,))
 
     def _apply_flags(self, row: dict, fl: set):
         seen = int("\\Seen" in fl)
         answered = int("\\Answered" in fl)
+        flagged = int("\\Flagged" in fl)
+        if flagged != row["flagged"]:
+            if flagged:  # in Gmail mit Stern markiert
+                self.db.bump_sender(row["from_addr"], starred=1)
+            self._set(row["id"], flagged=flagged)
         if seen and not row["seen"]:
             self.db.bump_sender(row["from_addr"], opened=1)
         if answered and not row["answered"]:
@@ -199,7 +209,10 @@ class Worker:
 
     def reclassify_pending(self):
         rows = self.db.query("SELECT * FROM mails WHERE state='inbox' AND classified_by IN ('fehler','ohne KI')")
+        if rows:
+            log.info("Sortiere %d Mails nach", len(rows))
         self._classify(rows)
+        self.wake_sensors()
 
     # --- Paperless ---------------------------------------------------------
     def _paperless(self, acc: dict, rows: list[dict]):
@@ -237,60 +250,110 @@ class Worker:
         return count
 
     # --- Aktionen aus der Oberfläche ---------------------------------------
-    def action(self, mail_id: int, action: str, value: str | None = None) -> dict:
+    def _recategorize(self, from_addr: str, category: str, by: str):
+        sender = self.db.sender(from_addr)
+        for r in self.db.query("SELECT id FROM mails WHERE from_addr=? AND state='inbox'", (from_addr,)):
+            imp = adjust_importance(DEFAULT_IMPORTANCE[category], category, sender)
+            self._set(r["id"], category=category, importance=imp, base_importance=DEFAULT_IMPORTANCE[category],
+                      classified_by=by)
+
+    def _imap(self, row: dict, fn):
+        with Mailbox(self.account(row["account"])) as mb:
+            folders = mb.folders()
+            mb.select(row["folder"], readonly=False)
+            return fn(mb, folders)
+
+    def action(self, mail_id: int, action: str, value: str | None = None, sync_sensors: bool = True) -> dict:
         row = self.db.one("SELECT * FROM mails WHERE id=?", (mail_id,))
         if not row:
             raise KeyError("Mail nicht gefunden")
+        result = {"ok": True}
 
-        if action == "category":
-            if value not in CATEGORIES:
+        if action in {"category", "werbung"}:
+            new = "werbung" if action == "werbung" else value
+            if new not in CATEGORIES:
                 raise ValueError("Unbekannte Kategorie")
+            prev_rule = self.db.sender(row["from_addr"])["user_category"]
+            result["undo"] = {"action": "undo_category", "value": json.dumps(
+                {"category": row["category"], "rule": prev_rule, "by": row["classified_by"]})}
             with self.db.tx() as c:
                 c.execute("INSERT INTO corrections(from_addr,subject,old_category,new_category,created_at) VALUES(?,?,?,?,?)",
-                          (row["from_addr"], row["subject"], row["category"], value, now()))
-            self.db.set_sender(row["from_addr"], user_category=value)
-            sender = self.db.sender(row["from_addr"])
-            imp = adjust_importance(DEFAULT_IMPORTANCE[value], value, sender)
-            with self.db.tx() as c:  # gilt ab sofort für alle Mails dieses Absenders
-                c.execute("UPDATE mails SET category=?, importance=?, base_importance=?, classified_by='du' "
-                          "WHERE from_addr=? AND state='inbox'", (value, imp, DEFAULT_IMPORTANCE[value], row["from_addr"]))
-            return {"ok": True}
+                          (row["from_addr"], row["subject"], row["category"], new, now()))
+            self.db.set_sender(row["from_addr"], user_category=new)
+            self._recategorize(row["from_addr"], new, "du")
+            if action == "werbung" and not row["seen"]:
+                self._imap(row, lambda mb, f: mb.set_flag(row["uid"], "\\Seen", True))
+                self._set(mail_id, seen=1)
 
-        if action == "important":
+        elif action == "undo_category":
+            info = json.loads(value or "{}")
+            cat = info.get("category") if info.get("category") in CATEGORIES else "sonstiges"
+            self.db.set_sender(row["from_addr"], user_category=info.get("rule"))
+            with self.db.tx() as c:
+                c.execute("DELETE FROM corrections WHERE id=(SELECT MAX(id) FROM corrections WHERE from_addr=?)",
+                          (row["from_addr"],))
+            self._recategorize(row["from_addr"], cat, info.get("by") or "claude")
+
+        elif action == "star":
+            on = not row["flagged"] if value is None else value in {"1", "ja", "true", True}
+            self._imap(row, lambda mb, f: mb.set_flag(row["uid"], "\\Flagged", on))
+            self._set(mail_id, flagged=int(on))
+            if on:
+                self.db.bump_sender(row["from_addr"], starred=1)
+            result["flagged"] = on
+
+        elif action == "important":
             flag = {"ja": 1, "nein": 0}.get(value)
             self.db.set_sender(row["from_addr"], important=flag)
             sender = self.db.sender(row["from_addr"])
             for r in self.db.query("SELECT id, category, base_importance FROM mails WHERE from_addr=? AND state='inbox'",
                                    (row["from_addr"],)):
                 self._set(r["id"], importance=adjust_importance(r["base_importance"] or 40, r["category"] or "sonstiges", sender))
-            return {"ok": True}
 
-        if action == "paperless":
-            return {"ok": True, "pdfs": self.send_to_paperless(mail_id)}
+        elif action == "paperless":
+            result["pdfs"] = self.send_to_paperless(mail_id)
 
-        with Mailbox(self.account(row["account"])) as mb:
-            folders = mb.folders()
-            mb.select(row["folder"], readonly=False)
-            if action == "read":
-                mb.set_flag(row["uid"], "\\Seen", True)
-                if not row["seen"]:
-                    self.db.bump_sender(row["from_addr"], opened=1)
-                self._set(mail_id, seen=1)
-            elif action == "unread":
-                mb.set_flag(row["uid"], "\\Seen", False)
-                self._set(mail_id, seen=0)
-            elif action in {"archive", "trash", "move"}:
+        elif action in {"read", "unread"}:
+            on = action == "read"
+            self._imap(row, lambda mb, f: mb.set_flag(row["uid"], "\\Seen", on))
+            if on and not row["seen"]:
+                self.db.bump_sender(row["from_addr"], opened=1)
+            self._set(mail_id, seen=int(on))
+
+        elif action in {"archive", "trash", "move"}:
+            def do(mb, folders):
                 dest = {"archive": folders.get("archive"), "trash": folders.get("trash"), "move": value}[action]
                 if not dest:
                     raise RuntimeError("Zielordner nicht gefunden")
                 mb.move(row["uid"], dest)
-                if not row["seen"]:
-                    self.db.bump_sender(row["from_addr"], ignored=1)
-                self._set(mail_id, state={"archive": "archived", "trash": "trashed", "move": "moved"}[action])
-            else:
-                raise ValueError("Unbekannte Aktion")
+            self._imap(row, do)
+            if not row["seen"]:
+                self.db.bump_sender(row["from_addr"], ignored=1)
+            self._set(mail_id, state={"archive": "archived", "trash": "trashed", "move": "moved"}[action])
+        else:
+            raise ValueError("Unbekannte Aktion")
+
+        if sync_sensors:
+            self.wake_sensors()
+        return result
+
+    def bulk(self, ids: list[int], action: str, value: str | None = None) -> dict:
+        done, errors, senders = 0, [], set()
+        for mail_id in ids:
+            row = self.db.one("SELECT from_addr FROM mails WHERE id=?", (mail_id,))
+            # Kategorie gilt pro Absender – jeden Absender nur einmal umstellen
+            if action in {"category", "werbung"} and row and row["from_addr"] in senders:
+                done += 1
+                continue
+            try:
+                self.action(mail_id, action, value, sync_sensors=False)
+                done += 1
+                if row:
+                    senders.add(row["from_addr"])
+            except Exception as err:
+                errors.append(str(err)[:120])
         self.wake_sensors()
-        return {"ok": True}
+        return {"ok": not errors, "done": done, "errors": errors[:5]}
 
     def wake_sensors(self):
         threading.Thread(target=lambda: self.sensors.publish(self.db, self.accounts), daemon=True).start()

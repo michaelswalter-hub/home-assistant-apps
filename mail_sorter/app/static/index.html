@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mails</title>
-  <link rel="stylesheet" href="static/styles.css?v=0.1.1">
+  <link rel="stylesheet" href="static/styles.css?v=0.2.0">
 </head>
 <body>
   <header class="topbar">
@@ -13,6 +13,7 @@
       <h1>Meine Mails</h1>
     </div>
     <div class="header-actions">
+      <button id="selectButton" class="icon-button" title="Mehrere auswählen" aria-label="Mehrere auswählen">☑</button>
       <button id="syncButton" class="icon-button" title="Jetzt abrufen" aria-label="Jetzt abrufen">⟳</button>
       <button id="settingsButton" class="icon-button" title="Status &amp; Gelerntes" aria-label="Status">⚙</button>
     </div>
@@ -39,6 +40,10 @@
     <section id="mailList" class="mail-list"></section>
   </main>
 
+  <div id="selectBar" class="select-bar" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+  <div id="picker" class="picker" hidden></div>
+
   <div id="sheet" class="sheet" hidden>
     <div class="sheet-backdrop" data-close></div>
     <article class="sheet-panel">
@@ -47,6 +52,6 @@
     </article>
   </div>
 
-  <script src="static/app.js?v=0.1.1"></script>
+  <script src="static/app.js?v=0.2.0"></script>
 </body>
 </html>

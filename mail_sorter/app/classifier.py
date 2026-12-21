@@ -44,6 +44,33 @@ deadline: nur wenn in der Mail ein konkretes Datum steht, bis wann etwas zu tun 
 summary: höchstens 15 Wörter auf Deutsch, was die Person wissen oder tun muss."""
 
 
+SORT_TOOL = {
+    "name": "sortieren",
+    "description": "Einordnung aller Mails speichern",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "mails": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "i": {"type": "integer"},
+                        "category": {"type": "string", "enum": list(CATEGORIES)},
+                        "importance": {"type": "integer", "minimum": 0, "maximum": 100},
+                        "deadline": {"type": ["string", "null"], "description": "YYYY-MM-DD oder null"},
+                        "summary": {"type": "string"},
+                        "mahnung": {"type": "boolean"},
+                    },
+                    "required": ["i", "category", "importance", "summary"],
+                },
+            }
+        },
+        "required": ["mails"],
+    },
+}
+
+
 def rule_category(sender: dict) -> str | None:
     """Gelernte Kategorie für einen Absender – oder None, wenn Claude ran muss."""
     if sender.get("user_category"):
@@ -80,7 +107,8 @@ def adjust_importance(base: int, category: str, sender: dict) -> int:
 
 
 def is_auto_important(sender: dict) -> bool:
-    return (sender.get("replied") or 0) >= 2 or (sender.get("sent_to") or 0) >= 2
+    return ((sender.get("replied") or 0) >= 2 or (sender.get("sent_to") or 0) >= 2
+            or (sender.get("starred") or 0) >= 2)
 
 
 DEFAULT_IMPORTANCE = {
@@ -122,8 +150,10 @@ class Claude:
             },
             json={
                 "model": self.model,
-                "max_tokens": 200 + 120 * len(mails),
+                "max_tokens": 400 + 150 * len(mails),
                 "system": SYSTEM_PROMPT,
+                "tools": [SORT_TOOL],
+                "tool_choice": {"type": "tool", "name": "sortieren"},
                 "messages": [{"role": "user", "content": "\n\n".join(parts)}],
             },
             timeout=90,
@@ -132,12 +162,14 @@ class Claude:
             raise RuntimeError(f"Claude-API {resp.status_code}: {resp.text[:300]}")
         data = resp.json()
         self._track_usage(data.get("usage") or {})
-        text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-        match = re.search(r"\{.*\}", text, re.S)
-        if not match:
-            raise RuntimeError("Claude hat kein JSON geliefert")
+        items = []
+        for block in data.get("content", []):
+            if block.get("type") == "tool_use":
+                items = (block.get("input") or {}).get("mails") or []
+        if not items:
+            raise RuntimeError("Claude hat keine Einordnung geliefert")
         result = {}
-        for item in json.loads(match.group(0)).get("mails", []):
+        for item in items:
             try:
                 idx = int(item["i"])
             except Exception:

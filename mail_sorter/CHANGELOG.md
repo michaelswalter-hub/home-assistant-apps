@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- Jede Mail hat Schnell-Knöpfe: ⭐ Wichtig, Werbung, Kategorie, Gelesen, Archiv
+- Kategorie-Auswahl als große Knöpfe, mit „Rückgängig“
+- Mehrfachauswahl (☑ oder lange drücken) für Wichtig, Werbung, Kategorie, Gelesen, Archiv, Löschen
+- ⭐ setzt den Stern auch in Gmail; Sterne in Gmail werden übernommen und gelernt
+- Filter „⭐ Wichtig“, wichtige Mails stehen immer oben
+- Einsortieren mit Claude robuster (festes Antwortformat), unsortierte Mails werden nachgeholt
+- Dashboard-Sensoren direkt über die Home-Assistant-API statt MQTT
+
 ## 0.1.1
 
 - Installation repariert: leere Vorbelegung der Konten war für Home Assistant ungültig
@@ -11,4 +21,4 @@
 - Lernen aus Lesen, Antworten, Gesendet-Ordner, Wegräumen und Korrekturen
 - Eigene Seite in der Seitenleiste mit Suche, Filtern, Archivieren, Papierkorb, Verschieben
 - Rechnungs-PDFs automatisch an Paperless-ngx
-- Dashboard-Sensoren per MQTT
+- Dashboard-Sensoren

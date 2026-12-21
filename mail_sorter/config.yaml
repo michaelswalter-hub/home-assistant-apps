@@ -1,5 +1,5 @@
 name: "Mail-Sortierer"
-version: "0.1.1"
+version: "0.2.0"
 slug: "mail_sorter"
 description: "Liest mehrere Postfächer, sortiert Mails mit Claude nach Kategorie und Wichtigkeit und lernt aus deinem Verhalten."
 init: false
@@ -15,8 +15,6 @@ panel_title: "Mails"
 panel_admin: false
 backup: hot
 homeassistant_api: true
-services:
-  - mqtt:want
 map:
   - share:rw
 options:
