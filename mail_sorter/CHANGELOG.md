@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Beleg-Schnittstelle für die Kassenbon-App: Bons mit PDF im ganzen Postfach finden und abrufen
+- Sicherer: Die API antwortet nur noch über Home-Assistant-Ingress; andere Apps nur für Belege und nur mit Schlüssel (`/share/mail_sorter/belege_token`)
+
 ## 0.6.0
 
 - Push-Nachrichten bei neuen Mails: pro Kategorie einstellbar (Standard: Rechnung, Versand, Termin & Frist),

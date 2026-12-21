@@ -280,6 +280,38 @@ class Mailbox:
                         counts[addr.lower()] = counts.get(addr.lower(), 0) + 1
         return counts
 
+    def search_receipts(self, sender: str, since: str | None = None) -> list[dict]:
+        """Mails eines Absenders mit PDF-Anhang im ganzen Postfach (Gmail: „Alle Nachrichten“)."""
+        folders = self.folders()
+        folder = folders.get("all") or "INBOX"
+        validity = self.select(folder)
+        crit = f'FROM "{re.sub(r"[^A-Za-z0-9@._-]", "", sender)}"'
+        if since:
+            crit += " SINCE " + datetime.fromisoformat(since).strftime("%d-%b-%Y")
+        data = self._ok(*self.conn.uid("SEARCH", None, crit), "SEARCH")
+        uids = [int(x) for x in (data[0] or b"").split()]
+        found = []
+        for chunk in _chunks(uids, 100):
+            data = self._ok(*self.conn.uid(
+                "FETCH", ",".join(map(str, chunk)),
+                "(BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE MESSAGE-ID)])"), "FETCH")
+            for item in data:
+                if not isinstance(item, tuple):
+                    continue
+                meta = item[0].decode("utf-8", "replace")
+                if "pdf" not in meta.lower():
+                    continue  # kein PDF-Anhang
+                um = re.search(r"UID (\d+)", meta)
+                msg = email.message_from_bytes(item[1])
+                try:
+                    when = parsedate_to_datetime(msg.get("Date")).astimezone(timezone.utc).isoformat()
+                except Exception:
+                    when = None
+                found.append({"folder": folder, "uidvalidity": validity, "uid": int(um.group(1)),
+                              "message_id": (msg.get("Message-ID") or "").strip(),
+                              "from": _hdr(msg.get("From")), "subject": _hdr(msg.get("Subject")), "date": when})
+        return found
+
     # --- Aktionen ----------------------------------------------------------
     def set_flag(self, uid: int, flag: str, on: bool) -> None:
         op = "+FLAGS.SILENT" if on else "-FLAGS.SILENT"

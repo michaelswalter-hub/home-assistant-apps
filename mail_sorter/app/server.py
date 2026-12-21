@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import base64
+import hmac
 import logging
 import os
+import secrets
 import threading
 from datetime import date
 from pathlib import Path
@@ -14,6 +17,7 @@ from waitress import serve
 import categories
 from classifier import is_auto_important
 from database import Database
+from mailbox import Mailbox, pdf_attachments
 from worker import Worker, load_options
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -31,6 +35,37 @@ categories.store = categories.CategoryStore(db, OPTIONS.get("auto_read", ["werbu
 worker = Worker(db, OPTIONS)
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False  # Kategorien in fester Reihenfolge
+
+# --- Zugriffsschutz ------------------------------------------------------------
+# Die Oberfläche kommt nur über Home-Assistant-Ingress (172.30.32.2). Andere Apps im
+# internen Netz dürfen nur die Beleg-Schnittstelle nutzen – und nur mit Schlüssel.
+INGRESS_IPS = {"172.30.32.2", "127.0.0.1"}
+TOKEN_FILE = Path(os.environ.get("MAIL_TOKEN_FILE", "/share/mail_sorter/belege_token"))
+
+
+def _belege_token() -> str:
+    try:
+        TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if not TOKEN_FILE.exists():
+            TOKEN_FILE.write_text(secrets.token_urlsafe(32))
+            os.chmod(TOKEN_FILE, 0o600)
+        return TOKEN_FILE.read_text().strip()
+    except Exception as err:
+        logging.warning("Beleg-Schlüssel nicht verfügbar: %s", err)
+        return ""
+
+
+BELEGE_TOKEN = _belege_token()
+
+
+@app.before_request
+def guard():
+    if request.remote_addr in INGRESS_IPS:
+        return None
+    token = request.headers.get("X-Belege-Token", "")
+    if request.path.startswith("/api/belege") and BELEGE_TOKEN and hmac.compare_digest(token, BELEGE_TOKEN):
+        return None
+    return jsonify({"error": "Kein Zugriff"}), 403
 
 
 def public_mail(row: dict, full: bool = False) -> dict:
@@ -189,6 +224,36 @@ def notify(kind):
     except Exception as err:
         return jsonify({"error": str(err)}), 400
     return jsonify({"ok": True})
+
+
+@app.get("/api/belege")
+def belege():
+    """Bons im ganzen Postfach finden: ?von=edeka&seit=2024-01-01"""
+    sender = request.args.get("von", "")
+    if len(sender) < 3:
+        return jsonify({"error": "Absender fehlt"}), 400
+    out = []
+    for acc in worker.accounts:
+        try:
+            with Mailbox(acc) as mb:
+                for hit in mb.search_receipts(sender, request.args.get("seit") or None):
+                    out.append({"account": acc["name"], **hit})
+        except Exception as err:
+            logging.warning("Belege-Suche %s: %s", acc["name"], err)
+    return jsonify(out)
+
+
+@app.get("/api/belege/pdf")
+def beleg_pdf():
+    """PDF-Anhänge einer Mail: ?account=Gmail&folder=...&uid=123"""
+    try:
+        acc = worker.account(request.args["account"])
+        with Mailbox(acc) as mb:
+            mb.select(request.args["folder"])
+            raw = mb.fetch_full(int(request.args["uid"]))
+    except Exception as err:
+        return jsonify({"error": str(err)}), 400
+    return jsonify([{"name": n, "pdf": base64.b64encode(d).decode()} for n, d in pdf_attachments(raw)])
 
 
 @app.get("/api/folders/<account>")
