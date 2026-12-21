@@ -32,6 +32,8 @@ Regeln:
 - einheit: "stk", "kg" oder "l".
 - produkt: verständlicher, einheitlicher Produktname ohne Abkürzungen und ohne Menge/Preis, z. B. „BIO BANANEN“ → „Bio Bananen“, „MILCH 3,5% 1L“ → „Frische Milch 3,5 %“. Gleiche Produkte immer gleich benennen.
 - warengruppe: genau eine aus der Liste. Rabatt- und Pfandzeilen: "Sonstiges".
+- KEINE Positionen für Zahlungszeilen: Zahlart (EdekaApp, App-Zahlung, Bar, EC-Karte, girocard, Kreditkarte, PayPal, Gutscheinkarte), „Gegeben“, „Rückgeld“, „Zwischensumme“, „Summe“, MwSt-Aufstellung, Payback-Punktestand.
+- Wirklich JEDE Artikelzeile erfassen, auch bei langen Bons über mehrere Seiten. Die Positionen müssen zusammen die Summe ergeben.
 - summe = zu zahlender Gesamtbetrag (SUMME / ZU ZAHLEN), nicht MwSt-Zeilen, nicht „gegeben“ oder „Rückgeld“.
 - datum YYYY-MM-DD, uhrzeit HH:MM vom Bon; laden z. B. "EDEKA" oder "REWE"; filiale = Markt/Ort, falls erkennbar.
 
@@ -70,6 +72,16 @@ TOOL = {
         "required": ["ist_bon"],
     },
 }
+
+
+ZAHLUNG = re.compile(r"edeka\s*app|app[- ]?zahlung|\bbar\b|ec[- ]?karte|girocard|kreditkarte|visa|mastercard|paypal|"
+                     r"gegeben|rückgeld|rueckgeld|zwischensumme|^summe")
+
+
+def summe_passt(bon: dict) -> tuple[bool, float]:
+    pos = round(sum(float(p.get("preis") or 0) for p in bon.get("positionen") or []), 2)
+    summe = bon.get("summe")
+    return (summe is None or abs(float(summe) - pos) <= 0.05), pos
 
 
 def produkt_key(name: str) -> str:
@@ -120,7 +132,19 @@ class Erfasser:
         return [(p["name"], base64.b64decode(p["pdf"])) for p in r.json()]
 
     # --- Claude --------------------------------------------------------------
-    def _zerlegen(self, text: str) -> dict:
+    def _zerlegen_geprueft(self, text: str) -> dict:
+        bon = self.bereinigen(self._zerlegen(text))
+        ok, pos = summe_passt(bon)
+        if bon.get("ist_bon") and not ok:
+            hinweis = (f"Achtung: Beim ersten Lesen ergaben die Positionen {pos:.2f} EUR, der Bon nennt "
+                       f"{float(bon['summe']):.2f} EUR. Lies den Bon noch einmal ganz genau Zeile für Zeile – "
+                       "fehlende Artikel, Mengen, Rabatte oder fälschlich erfasste Zahlungszeilen?")
+            zweit = self.bereinigen(self._zerlegen(text, hinweis))
+            if summe_passt(zweit)[0] or abs(summe_passt(zweit)[1] - float(zweit.get("summe") or 0)) < abs(pos - float(bon["summe"])):
+                return zweit
+        return bon
+
+    def _zerlegen(self, text: str, hinweis: str = "") -> dict:
         if not self.api_key:
             raise RuntimeError("Kein Claude-API-Schlüssel eingetragen")
         resp = requests.post(
@@ -128,7 +152,7 @@ class Erfasser:
             headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
             json={"model": self.model, "max_tokens": 8000, "system": PROMPT, "tools": [TOOL],
                   "tool_choice": {"type": "tool", "name": "bon"},
-                  "messages": [{"role": "user", "content": f"<bon>\n{text[:12000]}\n</bon>"}]},
+                  "messages": [{"role": "user", "content": f"<bon>\n{text[:12000]}\n</bon>" + (f"\n\n{hinweis}" if hinweis else "")}]},
             timeout=180,
         )
         if resp.status_code != 200:
@@ -145,6 +169,21 @@ class Erfasser:
         raise RuntimeError("Claude hat den Bon nicht übertragen")
 
     # --- Speichern ------------------------------------------------------------
+    @staticmethod
+    def bereinigen(bon: dict) -> dict:
+        """Zahlungszeilen entfernen, die Claude trotzdem als Position geliefert hat."""
+        summe = bon.get("summe")
+        pos = []
+        for p in bon.get("positionen") or []:
+            name = (p.get("name") or "").lower()
+            preis = float(p.get("preis") or 0)
+            if ZAHLUNG.search(name) and p.get("art") != "artikel":
+                continue
+            if summe and p.get("art") == "rabatt" and abs(preis + float(summe)) < 0.02:
+                continue  # „Rabatt“ in Höhe der ganzen Summe = Zahlungszeile
+            pos.append(p)
+        return {**bon, "positionen": pos}
+
     def _speichern(self, beleg: dict, pdf_name: str, bon: dict) -> int:
         pos = bon.get("positionen") or []
         pos_summe = round(sum(float(p.get("preis") or 0) for p in pos), 2)
@@ -230,7 +269,7 @@ class Erfasser:
                         text = pdf_text(data)
                         if not sieht_aus_wie_bon(text):
                             continue
-                        bon = self._zerlegen(text)
+                        bon = self._zerlegen_geprueft(text)
                         if bon.get("ist_bon") and bon.get("positionen"):
                             self._speichern(b, name, bon)
                             erfasst = True
@@ -263,9 +302,34 @@ class Erfasser:
         finally:
             self._busy.release()
 
+    def korrigieren(self):
+        """0.1.2: Zahlungszeilen aus vorhandenen Bons entfernen; was dann nicht aufgeht, neu einlesen."""
+        if self.store.get("fix_0_1_2"):
+            return
+        for b in self.store.q("SELECT id, summe FROM bons WHERE pruefen=1"):
+            pos = self.store.q("SELECT id, name, preis, art FROM positionen WHERE bon_id=?", (b["id"],))
+            weg = [p["id"] for p in pos if (p["art"] != "artikel" and ZAHLUNG.search((p["name"] or "").lower()))
+                   or (p["art"] == "rabatt" and b["summe"] and abs(p["preis"] + b["summe"]) < 0.02)]
+            rest = round(sum(p["preis"] for p in pos if p["id"] not in weg), 2)
+            with self.store.tx() as c:
+                for pid in weg:
+                    c.execute("DELETE FROM positionen WHERE id=?", (pid,))
+                if abs(rest - (b["summe"] or 0)) <= 0.05:
+                    c.execute("UPDATE bons SET positionen_summe=?, pruefen=0 WHERE id=?", (rest, b["id"]))
+                else:  # neu einlesen lassen
+                    mid = c.execute("SELECT message_id FROM bons WHERE id=?", (b["id"],)).fetchone()[0]
+                    c.execute("DELETE FROM positionen WHERE bon_id=?", (b["id"],))
+                    c.execute("DELETE FROM bons WHERE id=?", (b["id"],))
+                    c.execute("UPDATE gesehen SET ergebnis='neu' WHERE message_id=?", (mid,))
+        self.store.set("fix_0_1_2", True)
+
     def start(self):
         def loop():
             time.sleep(5)
+            try:
+                self.korrigieren()
+            except Exception:
+                log.exception("Korrektur fehlgeschlagen")
             while True:
                 self.lauf()
                 self.wake.wait(int(self.options.get("sync_stunden") or 6) * 3600)
