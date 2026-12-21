@@ -575,7 +575,36 @@ function bind() {
   });
 }
 
+// --- Zurück zum Dashboard -------------------------------------------------
+function backTarget() {
+  // Das Dashboard öffnet die App mit ?zurueck=/pfad – die Seite läuft im HA-Rahmen (gleiche Herkunft)
+  try {
+    const p = new URLSearchParams(window.parent.location.search).get("zurueck");
+    if (p && /^\/[A-Za-z0-9_\-/]*$/.test(p)) return p;
+  } catch (e) { /* kein Zugriff auf den Rahmen */ }
+  return null;
+}
+
+function goBack(target) {
+  try {
+    window.parent.history.pushState(null, "", target);
+    window.parent.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  } catch (e) {
+    window.history.back();
+  }
+}
+
+function setupBack() {
+  const target = backTarget();
+  if (!target) return;
+  const b = $("backButton");
+  b.hidden = false;
+  document.body.classList.add("has-back");
+  b.addEventListener("click", () => goBack(target));
+}
+
 async function init() {
+  setupBack();
   try {
     const v = localStorage.getItem("mail_show_read"); if (v !== null) $("readToggle").checked = v === "1";
     const c = localStorage.getItem("mail_chip"); if (c !== null) state.category = c;
