@@ -4,11 +4,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
 import threading
 from datetime import date, timedelta
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
+from pypdf import PdfReader
 from waitress import serve
 
 from erfassen import Erfasser, produkt_key
@@ -224,7 +226,7 @@ def produkte():
     rows = store.q(f"""
         SELECT p.produkt_key key, COALESCE(pr.name, MAX(p.produkt)) name,
                COALESCE(pr.warengruppe,'Sonstiges') gruppe, COALESCE(pr.von_dir,0) von_dir,
-               COUNT(DISTINCT p.bon_id) kaeufe, SUM(p.menge) menge, SUM(p.preis) summe, MAX(b.datum) zuletzt
+               COUNT(DISTINCT p.bon_id) kaeufe, SUM(p.menge) menge, MAX(p.einheit) einheit, SUM(p.preis) summe, MAX(b.datum) zuletzt
         FROM positionen p JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
         WHERE p.art='artikel' AND b.datum>=? AND b.datum<=? {lf} {where}
         GROUP BY p.produkt_key""", (von, bis, *lp, *params))
@@ -258,7 +260,14 @@ def produkt():
     kaeufe = store.q("""SELECT b.id bon_id, b.datum, b.laden, b.filiale, p.name, p.menge, p.einheit, p.einzelpreis, p.preis
                         FROM positionen p JOIN bons b ON b.id=p.bon_id
                         WHERE p.produkt_key=? AND p.art='artikel' ORDER BY b.datum""", (key,))
-    return jsonify({"info": info, "kaeufe": kaeufe})
+    von, bis = zeitraum()
+    im = [k for k in kaeufe if von <= k["datum"] <= bis]
+    for k in kaeufe:
+        k["im_zeitraum"] = von <= k["datum"] <= bis
+    zusammen = lambda ks: {"kaeufe": len({k["bon_id"] for k in ks}), "menge": round(sum(k["menge"] or 0 for k in ks), 3),
+                           "summe": round(sum(k["preis"] or 0 for k in ks), 2)}
+    return jsonify({"info": info, "kaeufe": kaeufe, "zeitraum": {"von": von, "bis": bis, **zusammen(im)},
+                    "gesamt": {**zusammen(kaeufe), "seit": kaeufe[0]["datum"] if kaeufe else None}})
 
 
 @app.post("/api/produkt")
@@ -294,6 +303,42 @@ def bon(bon_id):
     b["positionen"] = store.q("""SELECT p.*, COALESCE(pr.warengruppe,'Sonstiges') gruppe FROM positionen p
                                  LEFT JOIN produkte pr ON pr.key=p.produkt_key WHERE p.bon_id=? ORDER BY p.id""", (bon_id,))
     return jsonify(b)
+
+
+# --- Original-Beleg -----------------------------------------------------------------
+@app.get("/api/bons/<int:bon_id>/original")
+def original_info(bon_id):
+    try:
+        pfad = erfasser.original(bon_id)
+        seiten = len(PdfReader(str(pfad)).pages)
+    except Exception as err:
+        return jsonify({"error": str(err)}), 400
+    return jsonify({"seiten": seiten})
+
+
+@app.get("/api/bons/<int:bon_id>/original.pdf")
+def original_pdf(bon_id):
+    try:
+        pfad = erfasser.original(bon_id)
+    except Exception as err:
+        return jsonify({"error": str(err)}), 400
+    return send_file(pfad, mimetype="application/pdf", download_name=f"Kassenbon_{bon_id}.pdf")
+
+
+@app.get("/api/bons/<int:bon_id>/seite/<int:nr>.png")
+def original_bild(bon_id, nr):
+    try:
+        pfad = erfasser.original(bon_id)
+    except Exception as err:
+        return jsonify({"error": str(err)}), 400
+    bild = pfad.with_name(f"{bon_id}-{nr}.png")
+    if not bild.exists():
+        ziel = str(bild.with_suffix(""))
+        subprocess.run(["pdftoppm", "-png", "-r", "150", "-f", str(nr), "-l", str(nr), "-singlefile", str(pfad), ziel],
+                       check=True, timeout=60)
+    resp = send_file(bild, mimetype="image/png")
+    resp.headers["Cache-Control"] = "max-age=86400"
+    return resp
 
 
 if __name__ == "__main__":

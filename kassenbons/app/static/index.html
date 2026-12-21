@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kassenbons</title>
-  <link rel="stylesheet" href="static/styles.css?v=0.2.0">
+  <link rel="stylesheet" href="static/styles.css?v=0.3.0">
 </head>
 <body>
   <header class="topbar">
@@ -44,6 +44,14 @@
   </div>
   <div id="picker" class="picker" hidden></div>
 
-  <script src="static/app.js?v=0.2.0"></script>
+  <div id="beleg" class="beleg" hidden>
+    <div class="beleg-backdrop" data-belegclose></div>
+    <div class="beleg-panel">
+      <div class="beleg-head"><b id="belegTitel">Original-Beleg</b><a id="belegPdf" class="link" target="_blank" rel="noopener">PDF</a><button class="icon-button" data-belegclose aria-label="Schließen">✕</button></div>
+      <div id="belegInhalt" class="beleg-inhalt"></div>
+    </div>
+  </div>
+
+  <script src="static/app.js?v=0.3.0"></script>
 </body>
 </html>
