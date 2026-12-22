@@ -188,7 +188,10 @@ const DONE_TEXT = {
 async function act(id, action, value) {
   const res = await post(`mails/${id}/action`, { action, value });
   const undo = res.undo ? () => post(`mails/${id}/action`, res.undo) : null;
-  toast(action === "star" ? (res.flagged ? "Als wichtig markiert" : "Nicht mehr als wichtig markiert") : DONE_TEXT[action] || "Erledigt", undo);
+  const text = action === "star" ? (res.flagged ? "Als wichtig markiert" : "Nicht mehr als wichtig markiert")
+    : action === "paperless" ? (res.pdfs ? `${res.pdfs === 1 ? "PDF" : res.pdfs + " PDFs"} an Paperless übergeben` : res.mail ? "Mail an Paperless übergeben – wird dort zum PDF" : "Nichts übergeben")
+    : DONE_TEXT[action] || "Erledigt";
+  toast(text, undo);
   return res;
 }
 
@@ -272,7 +275,7 @@ async function openMail(id) {
     <div class="actions">
       <button class="btn" data-d="important" data-value="${important ? "nein" : "ja"}">${important ? "⭐ Wichtiger Kontakt" : "☆ Absender als wichtigen Kontakt merken"}</button>
       <button class="btn" data-d="folders">Verschieben …</button>
-      ${hasPdf ? `<button class="btn" data-d="paperless"${m.paperless_sent ? " disabled" : ""}>${m.paperless_sent ? "In Paperless ✓" : "An Paperless"}</button>` : ""}
+      <button class="btn" data-d="paperless"${m.paperless_sent ? " disabled" : ""}>${m.paperless_sent ? "In Paperless ✓" : hasPdf ? "📄 An Paperless" : "📄 Mail an Paperless"}</button>
     </div>
     <div id="moveRow" class="row" hidden></div>
     <div class="learn">${esc(learnText(m.sender))}</div>
@@ -640,6 +643,19 @@ async function init() {
   else if (!state.meta.ai) notice("Kein Claude-API-Schlüssel eingetragen – Mails werden nur nach gelernten Regeln sortiert.");
   await loadMails();
   setInterval(() => { if (!state.selecting && $("sheet").hidden) loadMails(); }, 60000);
+  openFromLink();
+}
+
+// Aus einer Push-Nachricht mit ?mail=<id> geöffnet: diese Mail gleich anzeigen
+function openFromLink() {
+  try {
+    const url = new URL(window.parent.location.href);
+    const id = url.searchParams.get("mail");
+    if (!id || !/^\d+$/.test(id)) return;
+    url.searchParams.delete("mail");
+    window.parent.history.replaceState(window.parent.history.state, "", url.pathname + url.search + url.hash);
+    openMail(Number(id));
+  } catch (e) { /* kein Zugriff auf den Rahmen */ }
 }
 
 init();

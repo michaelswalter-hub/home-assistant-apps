@@ -319,27 +319,41 @@ class Worker:
                 except Exception as err:
                     log.warning("Paperless-Ablage fehlgeschlagen: %s", err)
 
-    def send_to_paperless(self, mail_id: int) -> int:
+    def send_to_paperless(self, mail_id: int, mail_ohne_pdf: bool = False) -> dict:
+        """PDF-Anhänge in den Paperless-Eingang legen. Hat die Mail keine PDFs und ist mail_ohne_pdf gesetzt,
+        geht die Mail selbst als .eml hinein – Paperless macht daraus mit Tika/Gotenberg ein PDF."""
         row = self.db.one("SELECT * FROM mails WHERE id=?", (mail_id,))
         if not row or row["paperless_sent"]:
-            return 0
+            return {"pdfs": 0, "mail": False}
         attachments = json.loads(row["attachments"] or "[]")
-        if not any(a["name"].lower().endswith(".pdf") or a["type"] == "application/pdf" for a in attachments):
-            return 0
+        hat_pdf = any(a["name"].lower().endswith(".pdf") or a["type"] == "application/pdf" for a in attachments)
+        if not hat_pdf and not mail_ohne_pdf:
+            return {"pdfs": 0, "mail": False}
         target = Path(self.options.get("paperless_consume_dir", "/share/paperless-ngx/consume"))
         target.mkdir(parents=True, exist_ok=True)
         with Mailbox(self.account(row["account"])) as mb:
             mb.select(row["folder"])
             raw = mb.fetch_full(row["uid"])
-        count = 0
         prefix = row["date"][:10] + "_" + re.sub(r"[^A-Za-z0-9]+", "-", row["from_name"] or "absender")[:30]
+
+        def ablegen(name: str, data: bytes):
+            # erst unter einem Namen, den Paperless ignoriert, dann umbenennen – nie halbe Dateien im Eingang
+            tmp = target / f"._{name}.part"
+            tmp.write_bytes(data)
+            tmp.rename(target / name)
+
+        count = 0
         for name, data in pdf_attachments(raw):
-            clean = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
-            (target / f"{prefix}_{clean}").write_bytes(data)
+            ablegen(f"{prefix}_{re.sub(r'[^A-Za-z0-9._-]+', '_', name)}", data)
             count += 1
-        if count:
+        als_mail = False
+        if not count and mail_ohne_pdf:
+            betreff = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß]+", "-", row["subject"] or "Mail").strip("-")[:50] or "Mail"
+            ablegen(f"{prefix}_{betreff}.eml", raw)
+            als_mail = True
+        if count or als_mail:
             self._set(mail_id, paperless_sent=1)
-        return count
+        return {"pdfs": count, "mail": als_mail}
 
     # --- Aktionen aus der Oberfläche ---------------------------------------
     def _recategorize(self, from_addr: str, category: str, by: str):
@@ -406,7 +420,7 @@ class Worker:
                 self._set(r["id"], importance=adjust_importance(r["base_importance"] or 40, r["category"] or "sonstiges", sender))
 
         elif action == "paperless":
-            result["pdfs"] = self.send_to_paperless(mail_id)
+            result.update(self.send_to_paperless(mail_id, mail_ohne_pdf=True))
 
         elif action in {"read", "unread"}:
             on = action == "read"
