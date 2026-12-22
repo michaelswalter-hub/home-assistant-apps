@@ -602,13 +602,37 @@ function backTarget() {
 }
 
 function goBack(target) {
-  try {
-    window.parent.history.pushState(null, "", target);
-    window.parent.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-  } catch (e) {
-    window.history.back();
+  haNavigate(target);
+}
+// --- Home Assistant: Kiosk-Modus und Navigation über die offizielle Nachrichten-Schnittstelle ---
+// Geöffnet aus Dashboard oder iPhone-Kurzbefehl (?zurueck=…, ?foto=1 oder ?kiosk=1): ohne HA-Kopfzeile und Seitenleiste.
+function haParams() {
+  try { return new URLSearchParams(window.parent.location.search); } catch (e) { return new URLSearchParams(); }
+}
+function haKiosk() {
+  const q = haParams();
+  const an = q.get("kiosk") === "1" || q.has("zurueck") || q.get("foto") === "1";
+  if (an && window.parent !== window) {
+    window.parent.postMessage({ type: "home-assistant/subscribe-properties", kioskMode: true }, "*");
   }
 }
+function haNavigate(pfad) {
+  if (window.parent === window) { location.href = pfad; return; }
+  // Kiosk-Modus beenden, dann wechseln (HA schaltet ihn beim Verlassen der Seite ohnehin ab)
+  window.parent.postMessage({ type: "home-assistant/unsubscribe-properties" }, "*");
+  window.parent.postMessage({ type: "home-assistant/navigate", path: pfad }, "*");
+  // Ältere HA-Versionen ohne Nachrichten-Schnittstelle
+  setTimeout(() => {
+    try {
+      if (window.parent.location.pathname.startsWith("/1a52d194_")) {
+        window.parent.history.pushState(null, "", pfad);
+        window.parent.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      }
+    } catch (e) { /* egal */ }
+  }, 400);
+}
+haKiosk();
+
 
 function setupBack() {
   const target = backTarget();

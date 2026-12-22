@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Aus Dashboard oder iPhone-Kurzbefehl geöffnet (`?zurueck=…`, `?foto=1`, `?kiosk=1`): Seite im Kiosk-Modus ohne Kopfzeile und Seitenleiste von Home Assistant
+- Zurück-Knopf nutzt die Navigations-Schnittstelle von Home Assistant
+
 ## 0.6.0
 
 - Foto-Bons über einen Eingang: Foto machen, „Senden“ – fertig. Der Bon wird im Hintergrund gelesen und wartet im Eingang
