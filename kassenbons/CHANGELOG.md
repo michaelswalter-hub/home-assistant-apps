@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2
+
+- Eingang als eigener Reiter (mit Anzahl), immer erreichbar – auch wenn er leer ist; `?eingang=1` öffnet ihn direkt
+- Foto im Eingang antippen zeigt es groß
+- Nicht erkannte Fotos: die KI nennt den Grund; Bons von Bäcker, Drogerie, Tankstelle, Baumarkt oder Restaurant gelten als Kassenbon
+- Reiter passen aufs Handy („Gruppen“ statt „Warengruppen“)
+
 ## 0.6.1
 
 - Aus Dashboard oder iPhone-Kurzbefehl geöffnet (`?zurueck=…`, `?foto=1`, `?kiosk=1`): Seite im Kiosk-Modus ohne Kopfzeile und Seitenleiste von Home Assistant

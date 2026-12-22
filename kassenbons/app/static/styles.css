@@ -230,3 +230,8 @@ tr.alt td { opacity: .5; }
 .gesendet { text-align: center; padding: 18px 0 8px; }
 .gesendet .haken { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; background: var(--down); color: #fff; font-size: 34px; line-height: 64px; }
 .warn { color: var(--up); }
+.tab .zahl { display: inline-block; min-width: 18px; margin-left: 5px; padding: 1px 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11.5px; line-height: 16px; }
+.tab .zahl[hidden] { display: none; }
+.eingang-zeile img { cursor: zoom-in; }
+.eingang-zeile .knoepfe.senkrecht { flex-direction: column; }
+@media (max-width: 420px) { .tabs { gap: 0; padding: 3px; } .tab { padding: 9px 5px; font-size: 13px; } .tab .zahl { margin-left: 3px; } }

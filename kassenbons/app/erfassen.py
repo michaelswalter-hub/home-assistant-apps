@@ -49,6 +49,7 @@ TOOL = {
         "type": "object",
         "properties": {
             "ist_bon": {"type": "boolean"},
+            "grund": {"type": ["string", "null"], "description": "Nur wenn ist_bon=false oder kaum lesbar: kurz, warum (deutsch)"},
             "laden": {"type": "string"},
             "filiale": {"type": ["string", "null"]},
             "datum": {"type": ["string", "null"]},

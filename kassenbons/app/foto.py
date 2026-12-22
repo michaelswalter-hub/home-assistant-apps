@@ -22,7 +22,8 @@ Zu Fotos:
 - Mehrere Bilder sind aufeinanderfolgende Teile desselben Bons, von oben nach unten. Sie überlappen sich:
   Zeilen, die auf zwei Bildern zu sehen sind, nur EINMAL erfassen.
 - Zeilen, die du nicht sicher lesen kannst, bestmöglich übernehmen – nichts erfinden, keine Zeile weglassen.
-- ist_bon=false nur, wenn auf den Bildern gar kein Kassenbon zu sehen ist.
+- ist_bon=false nur, wenn auf den Bildern gar kein Kassenbon zu sehen ist; dann in „grund“ kurz sagen, was zu sehen ist.
+- Auch Bons von Bäcker, Drogerie, Tankstelle, Baumarkt oder Restaurant sind Kassenbons (ist_bon=true).
 - laden: kurzer Markenname in Großbuchstaben, z. B. ALDI, LIDL, DM, ROSSMANN, EDEKA, REWE, KAUFLAND, PENNY, NETTO, NORMA
   („ALDI SÜD“ → ALDI, „dm-drogerie markt“ → DM). filiale = Ort/Straße, falls erkennbar.
 
@@ -224,7 +225,8 @@ class FotoBons:
             if ok2 or abs(pos2 - float(zweit.get("summe") or 0)) < abs(pos - float(bon["summe"])):
                 bon = zweit
         if not bon.get("ist_bon"):
-            raise ValueError("Auf dem Foto ist kein Kassenbon zu erkennen. Versuch es mit mehr Licht und dem ganzen Bon im Bild.")
+            grund = str(bon.get("grund") or "").strip()[:200]
+            raise ValueError("Kein Kassenbon erkannt" + (f": {grund}" if grund else ". Versuch es mit mehr Licht und dem ganzen Bon im Bild."))
 
         # Bekannte Produkte behalten ihre (evtl. von dir korrigierte) Warengruppe
         gruppen = {r["key"]: r["warengruppe"] for r in self.store.q("SELECT key, warengruppe FROM produkte")}
