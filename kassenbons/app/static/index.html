@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kassenbons</title>
-  <link rel="stylesheet" href="static/styles.css?v=0.6.1">
+  <link rel="stylesheet" href="static/styles.css?v=0.6.2">
 </head>
 <body>
   <header class="topbar">
@@ -23,9 +23,10 @@
 
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="uebersicht">Übersicht</button>
-      <button class="tab" data-tab="gruppen">Warengruppen</button>
+      <button class="tab" data-tab="gruppen">Gruppen</button>
       <button class="tab" data-tab="produkte">Produkte</button>
       <button class="tab" data-tab="bons">Bons</button>
+      <button class="tab" data-tab="eingang">Eingang<span id="eingangZahl" class="zahl" hidden></span></button>
     </nav>
 
     <div class="filters">
@@ -56,6 +57,6 @@
     </div>
   </div>
 
-  <script src="static/app.js?v=0.6.1"></script>
+  <script src="static/app.js?v=0.6.2"></script>
 </body>
 </html>

@@ -306,9 +306,13 @@ async function renderBons() {
 async function render() {
   renderFilters();
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === state.tab));
+  const aktiv = document.querySelector(".tab.active");
+  if (aktiv && aktiv.scrollIntoView) aktiv.scrollIntoView({ block: "nearest", inline: "nearest" });
   try {
     if (state.tab !== "produkte") $("view").innerHTML = "";
-    await ({ uebersicht: renderUebersicht, gruppen: renderGruppen, produkte: renderProdukte, bons: renderBons })[state.tab]();
+    document.querySelector(".filters").hidden = state.tab === "eingang";
+    if (state.status) eingangBar();
+    await ({ uebersicht: renderUebersicht, gruppen: renderGruppen, produkte: renderProdukte, bons: renderBons, eingang: renderEingang })[state.tab]();
   } catch (err) {
     $("view").innerHTML = `<div class="status error">${esc(err.message)}</div>`;
   }
@@ -545,21 +549,27 @@ async function fotoSenden() {
 let eingangTimer = null;
 function eingangBar() {
   const n = (state.status && state.status.eingang) || 0, b = $("eingangBar");
-  b.hidden = !n;
+  b.hidden = !n || state.tab === "eingang";
+  $("eingangZahl").hidden = !n; $("eingangZahl").textContent = n;
   b.innerHTML = `📥 <b>Eingang:</b> ${n} ${n === 1 ? "Beleg wartet" : "Belege warten"} auf dein OK <span>›</span>`;
 }
-async function eingangAnzeigen() {
+function eingangAnzeigen() {
+  closeSheet();
+  state.tab = "eingang";
+  render();
+}
+async function renderEingang() {
   clearTimeout(eingangTimer);
-  let liste;
-  try { liste = await get("eingang"); } catch (err) { openSheet(`<div class="status error">${esc(err.message)}</div>`); return; }
+  const liste = await get("eingang");
+  if (state.tab !== "eingang") return;
   const zeile = (e) => {
-    const bild = `<img src="${api(`eingang/${e.id}/bild/vorschau.jpg`)}" alt="" loading="lazy">`;
+    const bild = `<img src="${api(`eingang/${e.id}/bild/vorschau.jpg`)}" alt="Foto ansehen" loading="lazy" data-fotozeigen="${e.id}" data-n="${e.bilder}">`;
     if (e.status === "wartet" || e.status === "liest") {
       return `<div class="eingang-zeile">${bild}<div class="info"><b>Wird gelesen …</b><small>gesendet ${zeitpunkt(e.eingang)}</small></div><div class="kreis klein"></div></div>`;
     }
     if (e.status === "fehler") {
-      return `<div class="eingang-zeile">${bild}<div class="info"><b>Nicht gelesen</b><small class="warn">${esc(e.fehler || "")}</small></div>
-        <div class="knoepfe"><button class="btn" data-nochmal="${e.id}">Nochmal</button><button class="btn danger" data-eingangweg="${e.id}">✕</button></div></div>`;
+      return `<div class="eingang-zeile">${bild}<div class="info"><b>Nicht gelesen</b><small class="warn">${esc(e.fehler || "")}</small><small>gesendet ${zeitpunkt(e.eingang)}</small></div>
+        <div class="knoepfe senkrecht"><button class="btn" data-nochmal="${e.id}">Nochmal lesen</button><button class="btn danger" data-eingangweg="${e.id}">Verwerfen</button></div></div>`;
     }
     const pruef = e.passt ? `<span class="ok">✓ Summe passt</span>` : `<span class="warn">⚠ ${eur((e.positionen_summe || 0) - (e.summe || 0))} Abweichung</span>`;
     return `<div class="eingang-zeile klickbar" data-eingangoeffnen="${e.id}">${bild}
@@ -567,13 +577,18 @@ async function eingangAnzeigen() {
         <small>${e.artikel} Artikel · ${pruef}${e.doppelt ? ` · <span class="warn">schon vorhanden?</span>` : ""}</small></div>
       <div class="knoepfe">${e.passt && !e.doppelt ? `<button class="btn primary" data-eingangok="${e.id}">OK</button>` : `<button class="btn" data-eingangoeffnen="${e.id}">Prüfen</button>`}</div></div>`;
   };
-  openSheet(`<div data-eingangliste><h2>📥 Eingang</h2>
-    ${liste.length ? `<p class="meta">Tippe auf einen Beleg, um ihn zu prüfen und zu korrigieren. „OK“ übernimmt ihn so, wie er gelesen wurde.</p>${liste.map(zeile).join("")}`
-      : `<p class="meta">Keine Belege im Eingang. 🎉</p>`}
-    <div class="actions"><button class="btn" data-fotoneu>📷 Bon fotografieren</button></div></div>`);
+  $("view").innerHTML = `<section class="card">
+    <div class="card-head"><h2>📥 Eingang</h2><button class="btn primary" data-fotoneu>📷 Bon fotografieren</button></div>
+    ${liste.length ? `<p class="note" style="margin:0 0 6px">Tippe auf einen Beleg, um ihn zu prüfen und zu korrigieren. „OK“ übernimmt ihn so, wie er gelesen wurde. Antippen des Fotos zeigt es groß.</p>${liste.map(zeile).join("")}`
+      : `<p class="meta">Keine Belege im Eingang. Fotografierte Bons landen hier, bis du sie mit OK übernimmst.</p>`}
+  </section>`;
   if (liste.some((e) => e.status === "wartet" || e.status === "liest")) {
-    eingangTimer = setTimeout(() => { if (!$("sheet").hidden && $("sheetContent").querySelector("[data-eingangliste]")) eingangAnzeigen(); }, 4000);
+    eingangTimer = setTimeout(() => { if (state.tab === "eingang" && $("sheet").hidden) { loadStatus(); renderEingang(); } }, 4000);
   }
+}
+function fotoZeigen(id, n) {
+  openSheet(`<h2>Foto</h2>${Array.from({ length: Math.max(1, n) }, (_, i) =>
+    `<img src="${api(`eingang/${id}/bild/${i}.jpg`)}" alt="Foto ${i + 1}" style="width:100%;border-radius:10px;margin-bottom:8px">`).join("")}`);
 }
 function zeitpunkt(iso) {
   if (!iso) return "";
@@ -592,7 +607,6 @@ async function eingangOk(id, knopf) {
   if (knopf) { knopf.disabled = true; knopf.textContent = "…"; }
   try { await post(`eingang/${id}/ok`); } catch (err) { alert(err.message); }
   await loadStatus();
-  eingangAnzeigen();
   render();
 }
 
@@ -659,7 +673,6 @@ async function fotoSpeichern() {
   } catch (err) { alert(err.message); return; }
   foto.entwurf = null;
   await loadStatus();
-  render();
   eingangAnzeigen();
 }
 async function fotoVerwerfen(id) {
@@ -689,12 +702,14 @@ document.addEventListener("click", (e) => {
   if (weg) { foto.dateien.splice(Number(weg.dataset.fotoweg), 1); fotoAuswahl(); return; }
   if (t.closest("[data-fotosenden]")) { fotoSenden(); return; }
   if (t.closest("[data-eingang]")) { eingangAnzeigen(); return; }
-  if (t.closest("[data-fotozurueck]")) { foto.entwurf = null; eingangAnzeigen(); return; }
+  if (t.closest("[data-fotozurueck]")) { eingangAnzeigen(); return; }
+  const fz = t.closest("[data-fotozeigen]");
+  if (fz) { e.stopPropagation(); fotoZeigen(fz.dataset.fotozeigen, Number(fz.dataset.n || 1)); return; }
   if (t.closest("[data-fertig]")) { if (!fertigZurueck()) { closeSheet(); render(); } return; }
   const eo = t.closest("[data-eingangok]");
   if (eo) { e.stopPropagation(); eingangOk(eo.dataset.eingangok, eo); return; }
   const nm = t.closest("[data-nochmal]");
-  if (nm) { post(`eingang/${nm.dataset.nochmal}/nochmal`).then(eingangAnzeigen); return; }
+  if (nm) { post(`eingang/${nm.dataset.nochmal}/nochmal`).then(() => { loadStatus(); render(); }); return; }
   const ew = t.closest("[data-eingangweg]");
   if (ew) { fotoVerwerfen(ew.dataset.eingangweg); return; }
   const eof = t.closest("[data-eingangoeffnen]");
@@ -744,7 +759,7 @@ function haParams() {
 }
 function haKiosk() {
   const q = haParams();
-  const an = q.get("kiosk") === "1" || q.has("zurueck") || q.get("foto") === "1";
+  const an = q.get("kiosk") === "1" || q.has("zurueck") || q.get("foto") === "1" || q.get("eingang") === "1";
   if (an && window.parent !== window) {
     window.parent.postMessage({ type: "home-assistant/subscribe-properties", kioskMode: true }, "*");
   }
@@ -767,5 +782,6 @@ function haNavigate(pfad) {
 haKiosk();
 
 setupBack();
+if (haParams().get("eingang") === "1") state.tab = "eingang";
 (async () => { await loadStatus(); render(); setupFotoLink(); })();
 setInterval(() => { if (document.visibilityState === "visible") loadStatus(); }, 30000);
