@@ -45,14 +45,16 @@ class Notifier:
                 self.tz = ZoneInfo("Europe/Berlin")
         return self.tz
 
-    def send(self, title: str, message: str, tag: str = "mail") -> None:
+    def send(self, title: str, message: str, tag: str = "mail", mail_id: int | None = None) -> None:
         if not self.enabled:
             raise RuntimeError("Kein Benachrichtigungsdienst eingestellt")
+        # Antippen öffnet die Mails-Seite, bei einer einzelnen Mail gleich diese Mail
+        ziel = f"{APP_PATH}?mail={int(mail_id)}" if mail_id else APP_PATH
         resp = requests.post(
             CORE + f"services/notify/{self.service}",
             headers={"Authorization": f"Bearer {self.token}"},
             json={"title": title, "message": message, "data": {
-                "url": APP_PATH, "clickAction": APP_PATH, "group": "mails", "tag": tag,
+                "url": ziel, "clickAction": ziel, "group": "mails", "tag": tag,
                 "push": {"thread-id": "mails"}}},
             timeout=15,
         )
@@ -97,7 +99,7 @@ class Notifier:
                     info = r["summary"] or r["subject"]
                     if r["deadline"] and r["category"] in categories.store.fristen():
                         info += f" (bis {date.fromisoformat(r['deadline']).strftime('%d.%m.')})"
-                    self.send(head, f"{labels.get(r['category'], '')}: {info}", tag=f"mail-{r['id']}")
+                    self.send(head, f"{labels.get(r['category'], '')}: {info}", tag=f"mail-{r['id']}", mail_id=r["id"])
             else:
                 lines = [f"• {r['from_name'] or r['from_addr']}: {r['summary'] or r['subject']}" for r, _ in hits[:6]]
                 more = f"\n… und {len(hits) - 6} weitere" if len(hits) > 6 else ""

@@ -643,6 +643,19 @@ async function init() {
   else if (!state.meta.ai) notice("Kein Claude-API-Schlüssel eingetragen – Mails werden nur nach gelernten Regeln sortiert.");
   await loadMails();
   setInterval(() => { if (!state.selecting && $("sheet").hidden) loadMails(); }, 60000);
+  openFromLink();
+}
+
+// Aus einer Push-Nachricht mit ?mail=<id> geöffnet: diese Mail gleich anzeigen
+function openFromLink() {
+  try {
+    const url = new URL(window.parent.location.href);
+    const id = url.searchParams.get("mail");
+    if (!id || !/^\d+$/.test(id)) return;
+    url.searchParams.delete("mail");
+    window.parent.history.replaceState(window.parent.history.state, "", url.pathname + url.search + url.hash);
+    openMail(Number(id));
+  } catch (e) { /* kein Zugriff auf den Rahmen */ }
 }
 
 init();
