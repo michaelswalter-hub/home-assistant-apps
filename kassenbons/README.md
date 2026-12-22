@@ -25,7 +25,7 @@ sync_stunden: 6                    # wie oft nach neuen Bons gesucht wird
 - **Warengruppen:** wofür das Geld ausgegeben wird; Tippen zeigt die Produkte der Gruppe
 - **Produkte:** was du wie oft kaufst und wie sich der Preis entwickelt hat; Tippen zeigt den Preisverlauf
 - **Bons:** jeder Einkauf mit allen Positionen; ⚠ markiert Bons, bei denen die Summe nicht aufgeht
-- **📷 Bon:** Papierbons fotografieren (z. B. Aldi, Lidl, dm). Die KI liest den Bon, du prüfst und korrigierst ihn vor dem Speichern. Lange Bons in mehreren Fotos von oben nach unten aufnehmen. Ein Link auf die App mit `?foto=1` öffnet direkt die Aufnahme
+- **📷 Bon:** Papierbons fotografieren (z. B. Aldi, Lidl, dm) und senden. Die KI liest sie im Hintergrund; im **Eingang** prüfst du sie später und übernimmst sie mit OK. Lange Bons in mehreren Fotos von oben nach unten aufnehmen. Ein Link auf die App mit `?foto=1` öffnet direkt die Aufnahme – z. B. als iPhone-Kurzbefehl `homeassistant://navigate/1a52d194_kassenbons?foto=1`
 - Die **Warengruppe** eines Produkts änderst du mit einem Tipp auf die Pille – sie gilt für alle Käufe
 
 Beim ersten Start liest die App alle Bons ein; das dauert je nach Anzahl eine Weile.

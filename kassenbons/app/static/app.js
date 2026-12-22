@@ -166,6 +166,7 @@ let statusTimer = null;
 async function loadStatus() {
   try { state.status = await get("status"); } catch (err) { return; }
   const s = state.status, e = s.erfasser, el = $("statusBar");
+  eingangBar();
   const sel = $("ladenSelect");
   if (s.laeden.length > 1 && sel.options.length === 1) {
     sel.innerHTML += s.laeden.map((l) => `<option>${esc(l)}</option>`).join("");
@@ -315,9 +316,9 @@ async function render() {
 
 // --- Detailansichten --------------------------------------------------------------
 function openSheet(html) { $("sheetContent").innerHTML = html; $("sheet").hidden = false; $("sheet").querySelector(".sheet-panel").scrollTop = 0; }
-function closeSheet(sofort) {
-  if (!sofort && typeof foto !== "undefined" && foto.entwurf && !$("sheet").hidden) { fotoVerwerfen(true); return; }
+function closeSheet() {
   $("sheet").hidden = true; hideTip();
+  if (typeof foto !== "undefined") foto.entwurf = null;
 }
 
 async function openProdukt(key) {
@@ -477,6 +478,7 @@ async function fotoVorbereiten(datei) {
   try {
     const w = img.naturalWidth, h = img.naturalHeight;
     const original = await jpeg(zeichnen(img, 0, 0, w, h, 2400), 0.82);
+    const klein = await jpeg(zeichnen(img, 0, 0, w, h, 360), 0.7);
     const teile = [];
     const n = h > w * 2 ? Math.min(4, Math.ceil(h / (w * 1.5))) : 1;
     if (n > 1) {
@@ -488,7 +490,7 @@ async function fotoVorbereiten(datei) {
     } else {
       teile.push(await jpeg(zeichnen(img, 0, 0, w, h, 1568)));
     }
-    return { original, teile, vorschau: URL.createObjectURL(original) };
+    return { original, teile, klein, vorschau: URL.createObjectURL(klein) };
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -514,26 +516,87 @@ function fotoAuswahl() {
     <p class="meta">Ganzer Bon gut lesbar im Bild? Bei einem langen Bon kannst du ihn in mehreren Fotos von oben nach unten aufnehmen.</p>
     <div class="foto-vorschau">${foto.dateien.map((f, i) => `<figure><img src="${f.vorschau}" alt="Foto ${i + 1}"><button data-fotoweg="${i}" aria-label="Foto entfernen">✕</button></figure>`).join("")}</div>
     <div class="actions">${foto.dateien.length < 6 ? `<button class="btn" data-fotomehr>＋ Weiteres Foto</button>` : ""}</div>
-    ${foto.dateien.length ? `<button class="btn primary gross" data-fotolesen>Bon auswerten</button>` : ""}
-    <p class="note">Die KI liest Laden, Datum, Artikel und Preise. Danach kannst du alles prüfen und korrigieren, bevor gespeichert wird.</p>`);
+    ${foto.dateien.length ? `<button class="btn primary gross" data-fotosenden>Senden</button>` : ""}
+    <p class="note">Der Bon kommt in den Eingang und wird dort im Hintergrund gelesen. Prüfen und mit OK übernehmen kannst du ihn später.</p>`);
 }
-async function fotoLesen() {
-  openSheet(`<h2>Bon wird gelesen</h2><div class="laedt"><div class="kreis"></div>Die KI liest den Bon …<br><small>dauert meist 10–40 Sekunden</small></div>`);
+async function fotoSenden() {
+  openSheet(`<h2>Bon fotografieren</h2><div class="laedt"><div class="kreis"></div>Wird gesendet …</div>`);
   const fd = new FormData();
   foto.dateien.forEach((f, i) => {
     fd.append("bild", f.original, `foto${i}.jpg`);
     f.teile.forEach((t, k) => fd.append("teil", t, `teil${i}_${k}.jpg`));
   });
+  if (foto.dateien[0]) fd.append("vorschau", foto.dateien[0].klein, "vorschau.jpg");
   try {
-    const r = await fetch(api("foto/lesen"), { method: "POST", body: fd });
+    const r = await fetch(api("eingang"), { method: "POST", body: fd });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `Fehler ${r.status}`);
-    foto.entwurf = d.entwurf; foto.bon = d.bon; foto.doppelt = d.doppelt;
-    fotoPruefen();
   } catch (err) {
-    openSheet(`<h2>Bon fotografieren</h2><div class="status error">${esc(err.message)}</div>
-      <div class="actions"><button class="btn primary" data-fotolesen>Noch einmal versuchen</button><button class="btn" data-fotoneu>Neues Foto</button></div>`);
+    openSheet(`<h2>Bon fotografieren</h2><div class="status error">Nicht gesendet: ${esc(err.message)}</div>
+      <div class="actions"><button class="btn primary" data-fotosenden>Noch einmal senden</button><button class="btn" data-fotoneu>Neues Foto</button></div>`);
+    return;
   }
+  foto.dateien = [];
+  loadStatus();
+  openSheet(`<div class="gesendet"><div class="haken">✓</div><h2>Gesendet</h2>
+    <p class="meta">Der Bon wird jetzt gelesen und wartet im Eingang auf dein OK.</p></div>
+    <button class="btn primary gross" data-fotoneu>📷 Noch ein Bon</button>
+    <div class="actions" style="justify-content:center"><button class="btn" data-fertig>Fertig</button><button class="btn" data-eingang>📥 Eingang ansehen</button></div>`);
+}
+
+// --- Eingang: gesendete Fotos prüfen und übernehmen ----------------------------------
+let eingangTimer = null;
+function eingangBar() {
+  const n = (state.status && state.status.eingang) || 0, b = $("eingangBar");
+  b.hidden = !n;
+  b.innerHTML = `📥 <b>Eingang:</b> ${n} ${n === 1 ? "Beleg wartet" : "Belege warten"} auf dein OK <span>›</span>`;
+}
+async function eingangAnzeigen() {
+  clearTimeout(eingangTimer);
+  let liste;
+  try { liste = await get("eingang"); } catch (err) { openSheet(`<div class="status error">${esc(err.message)}</div>`); return; }
+  const zeile = (e) => {
+    const bild = `<img src="${api(`eingang/${e.id}/bild/vorschau.jpg`)}" alt="" loading="lazy">`;
+    if (e.status === "wartet" || e.status === "liest") {
+      return `<div class="eingang-zeile">${bild}<div class="info"><b>Wird gelesen …</b><small>gesendet ${zeitpunkt(e.eingang)}</small></div><div class="kreis klein"></div></div>`;
+    }
+    if (e.status === "fehler") {
+      return `<div class="eingang-zeile">${bild}<div class="info"><b>Nicht gelesen</b><small class="warn">${esc(e.fehler || "")}</small></div>
+        <div class="knoepfe"><button class="btn" data-nochmal="${e.id}">Nochmal</button><button class="btn danger" data-eingangweg="${e.id}">✕</button></div></div>`;
+    }
+    const pruef = e.passt ? `<span class="ok">✓ Summe passt</span>` : `<span class="warn">⚠ ${eur((e.positionen_summe || 0) - (e.summe || 0))} Abweichung</span>`;
+    return `<div class="eingang-zeile klickbar" data-eingangoeffnen="${e.id}">${bild}
+      <div class="info"><b>${esc(e.laden || "?")} · ${e.datum ? datum(e.datum) : "?"} · ${eur(e.summe)}</b>
+        <small>${e.artikel} Artikel · ${pruef}${e.doppelt ? ` · <span class="warn">schon vorhanden?</span>` : ""}</small></div>
+      <div class="knoepfe">${e.passt && !e.doppelt ? `<button class="btn primary" data-eingangok="${e.id}">OK</button>` : `<button class="btn" data-eingangoeffnen="${e.id}">Prüfen</button>`}</div></div>`;
+  };
+  openSheet(`<div data-eingangliste><h2>📥 Eingang</h2>
+    ${liste.length ? `<p class="meta">Tippe auf einen Beleg, um ihn zu prüfen und zu korrigieren. „OK“ übernimmt ihn so, wie er gelesen wurde.</p>${liste.map(zeile).join("")}`
+      : `<p class="meta">Keine Belege im Eingang. 🎉</p>`}
+    <div class="actions"><button class="btn" data-fotoneu>📷 Bon fotografieren</button></div></div>`);
+  if (liste.some((e) => e.status === "wartet" || e.status === "liest")) {
+    eingangTimer = setTimeout(() => { if (!$("sheet").hidden && $("sheetContent").querySelector("[data-eingangliste]")) eingangAnzeigen(); }, 4000);
+  }
+}
+function zeitpunkt(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? `heute ${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`
+    : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+}
+async function eingangOeffnen(id) {
+  try {
+    const d = await get(`eingang/${id}`);
+    foto.entwurf = d.entwurf; foto.bon = d.bon; foto.doppelt = d.doppelt; foto.bilder = d.bilder;
+    fotoPruefen();
+  } catch (err) { alert(err.message); }
+}
+async function eingangOk(id, knopf) {
+  if (knopf) { knopf.disabled = true; knopf.textContent = "…"; }
+  try { await post(`eingang/${id}/ok`); } catch (err) { alert(err.message); }
+  await loadStatus();
+  eingangAnzeigen();
+  render();
 }
 
 function posZeile(p, i) {
@@ -552,6 +615,7 @@ function posZeile(p, i) {
 function fotoPruefen() {
   const b = foto.bon, vorschlaege = [...new Set([...(state.status.laeden_vorschlag || []), ...(state.status.laeden || [])])];
   openSheet(`<h2>Bon prüfen</h2>
+    <div class="foto-vorschau">${Array.from({ length: foto.bilder || 0 }, (_, i) => `<a href="${api(`eingang/${foto.entwurf}/bild/${i}.jpg`)}" target="_blank" rel="noopener"><img src="${api(`eingang/${foto.entwurf}/bild/${i}.jpg`)}" alt="Foto ${i + 1}"></a>`).join("")}</div>
     ${foto.doppelt ? `<div class="status error">Am ${datum(foto.doppelt.datum)} gibt es schon einen Bon von ${esc(foto.doppelt.laden)} über ${eur(foto.doppelt.summe)}. Ist das derselbe Einkauf?</div>` : ""}
     <div class="felder">
       <label>Laden<input id="fLaden" list="ladenListe" value="${esc(b.laden || "")}" autocapitalize="characters"></label>
@@ -564,7 +628,7 @@ function fotoPruefen() {
     <div class="card"><div class="card-head"><h2>Positionen</h2><button class="btn" data-posneu>＋ Position</button></div>
       <div id="posListe">${(b.positionen || []).map(posZeile).join("")}</div></div>
     <div class="abgleich"><div class="zeile" id="fAbgleich"></div>
-      <div class="actions" style="margin:0"><button class="btn primary" data-fotospeichern style="flex:1">Speichern</button><button class="btn" data-fotoverwerfen>Verwerfen</button></div></div>`);
+      <div class="actions" style="margin:0"><button class="btn primary" data-fotospeichern style="flex:1">OK, übernehmen</button><button class="btn" data-fotozurueck>Später</button><button class="btn danger" data-fotoverwerfen>Verwerfen</button></div></div>`);
   fotoAbgleich();
 }
 function fotoEinsammeln() {
@@ -597,26 +661,27 @@ async function fotoSpeichern() {
     await post(`foto/${foto.entwurf}/speichern`, { bon: b });
   } catch (err) { alert(err.message); return; }
   foto.entwurf = null;
-  closeSheet(true);
-  state.tab = "bons"; state.zeitraum = "monat";
   await loadStatus();
   render();
+  eingangAnzeigen();
 }
-async function fotoVerwerfen(frage = true) {
-  if (frage && !confirm("Diesen Foto-Bon verwerfen?")) return false;
-  if (foto.entwurf) post(`foto/${foto.entwurf}/verwerfen`).catch(() => {});
+async function fotoVerwerfen(id) {
+  if (!confirm("Diesen Beleg verwerfen? Das Foto wird gelöscht.")) return false;
+  await post(`foto/${id || foto.entwurf}/verwerfen`).catch(() => {});
   foto.entwurf = null;
-  closeSheet(true);
+  await loadStatus();
+  eingangAnzeigen();
   return true;
 }
 async function bonLoeschen(id) {
   if (!confirm("Diesen fotografierten Bon löschen?")) return;
   const r = await fetch(api(`bons/${id}`), { method: "DELETE" });
   if (!r.ok) { alert((await r.json().catch(() => ({}))).error || "Löschen fehlgeschlagen"); return; }
-  closeSheet(true); await loadStatus(); render();
+  closeSheet(); await loadStatus(); render();
 }
 
 $("fotoButton").addEventListener("click", fotoStart);
+$("eingangBar").addEventListener("click", eingangAnzeigen);
 $("fotoInput").addEventListener("change", (e) => fotosGewaehlt(e.target.files));
 document.addEventListener("input", (e) => { if (e.target.closest("#sheetContent .pos, #fSumme")) fotoAbgleich(); });
 document.addEventListener("click", (e) => {
@@ -625,7 +690,18 @@ document.addEventListener("click", (e) => {
   if (t.closest("[data-fotoneu]")) { fotoStart(); return; }
   const weg = t.closest("[data-fotoweg]");
   if (weg) { foto.dateien.splice(Number(weg.dataset.fotoweg), 1); fotoAuswahl(); return; }
-  if (t.closest("[data-fotolesen]")) { fotoLesen(); return; }
+  if (t.closest("[data-fotosenden]")) { fotoSenden(); return; }
+  if (t.closest("[data-eingang]")) { eingangAnzeigen(); return; }
+  if (t.closest("[data-fotozurueck]")) { foto.entwurf = null; eingangAnzeigen(); return; }
+  if (t.closest("[data-fertig]")) { if (!fertigZurueck()) { closeSheet(); render(); } return; }
+  const eo = t.closest("[data-eingangok]");
+  if (eo) { e.stopPropagation(); eingangOk(eo.dataset.eingangok, eo); return; }
+  const nm = t.closest("[data-nochmal]");
+  if (nm) { post(`eingang/${nm.dataset.nochmal}/nochmal`).then(eingangAnzeigen); return; }
+  const ew = t.closest("[data-eingangweg]");
+  if (ew) { fotoVerwerfen(ew.dataset.eingangweg); return; }
+  const eof = t.closest("[data-eingangoeffnen]");
+  if (eof) { eingangOeffnen(eof.dataset.eingangoeffnen); return; }
   const pw = t.closest("[data-posweg]");
   if (pw) { fotoEinsammeln(); foto.bon.positionen.splice(Number(pw.dataset.posweg), 1); $("posListe").innerHTML = foto.bon.positionen.map(posZeile).join(""); fotoAbgleich(); return; }
   if (t.closest("[data-posneu]")) {
@@ -635,10 +711,24 @@ document.addEventListener("click", (e) => {
     const l = $("posListe").querySelectorAll(".produkt"); l[l.length - 1].focus(); return;
   }
   if (t.closest("[data-fotospeichern]")) { fotoSpeichern(); return; }
-  if (t.closest("[data-fotoverwerfen]")) { fotoVerwerfen(); return; }
+  if (t.closest("[data-fotoverwerfen]")) { fotoVerwerfen(foto.entwurf); return; }
   const lb = t.closest("[data-bonloeschen]");
   if (lb) { bonLoeschen(lb.dataset.bonloeschen); return; }
 }, true);
+
+// „Fertig“ nach dem Senden: kam der Aufruf über die Schnellaufnahme (?foto=1) mit Rücksprung, dorthin zurück
+function fertigZurueck() {
+  try {
+    const q = new URLSearchParams(window.parent.location.search);
+    const z = q.get("zurueck");
+    if (q.get("foto") === "1" && z && /^\/[A-Za-z0-9_\-/]*$/.test(z)) {
+      window.parent.history.pushState(null, "", z);
+      window.parent.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      return true;
+    }
+  } catch (e) { /* kein Zugriff */ }
+  return false;
+}
 
 // Aus dem Dashboard mit ?foto=1 geöffnet: Aufnahme-Knopf gleich anbieten
 function setupFotoLink() {
@@ -647,8 +737,10 @@ function setupFotoLink() {
   if (!ja) return;
   openSheet(`<h2>Bon fotografieren</h2>
     <p class="meta">Leg den Bon flach hin, sorge für gutes Licht und nimm ihn ganz ins Bild.</p>
-    <button class="btn primary gross" data-fotoneu>📷 Foto aufnehmen oder auswählen</button>`);
+    <button class="btn primary gross" data-fotoneu>📷 Foto aufnehmen</button>
+    ${(state.status && state.status.eingang) ? `<div class="actions" style="justify-content:center"><button class="btn" data-eingang>📥 Eingang (${state.status.eingang})</button></div>` : ""}`);
 }
 
 setupBack();
 (async () => { await loadStatus(); render(); setupFotoLink(); })();
+setInterval(() => { if (document.visibilityState === "visible") loadStatus(); }, 30000);
