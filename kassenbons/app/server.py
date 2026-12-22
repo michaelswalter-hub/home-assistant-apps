@@ -9,7 +9,7 @@ import threading
 from datetime import date, timedelta
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from pypdf import PdfReader
 from waitress import serve
 
@@ -87,9 +87,11 @@ def laden_filter() -> tuple[str, list]:
     return ("AND b.laden=?", [laden.upper()]) if laden else ("", [])
 
 
+SENSOR_WECKEN = []  # wird beim Start mit sensor.wake.set gefüllt
+
+
 def _sensor_wecken():
-    cb = getattr(erfasser, "nach_lauf", None)
-    if cb:
+    for cb in SENSOR_WECKEN:
         cb()
 
 
@@ -129,6 +131,7 @@ def status():
         "kosten_usd": round(u["input"] / 1e6 * 0.10 + u["output"] / 1e6 * 0.50, 3),
         "laeden": [r["laden"] for r in store.q("SELECT DISTINCT laden FROM bons ORDER BY laden")],
         "laeden_vorschlag": LAEDEN,
+        "eingang": fotos.anzahl(),
         "warengruppen": WARENGRUPPEN,
         "ki": bool(erfasser.api_key),
     })
@@ -342,17 +345,57 @@ def bon(bon_id):
 
 
 # --- Bon per Foto ------------------------------------------------------------------
-@app.post("/api/foto/lesen")
-def foto_lesen():
-    originale = [f.read() for f in request.files.getlist("bild")]
-    teile = [f.read() for f in request.files.getlist("teil")]
+@app.post("/api/eingang")
+def eingang_neu():
     try:
-        return jsonify(fotos.lesen(originale, teile))
+        vorschau = request.files.get("vorschau")
+        entwurf = fotos.einreichen([f.read() for f in request.files.getlist("bild")],
+                                   [f.read() for f in request.files.getlist("teil")],
+                                   vorschau.read() if vorschau else None)
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
-    except Exception as err:
-        logging.exception("Foto lesen")
-        return jsonify({"error": f"Lesen fehlgeschlagen: {str(err)[:200]}"}), 500
+    _sensor_wecken()
+    return jsonify({"ok": True, "id": entwurf})
+
+
+@app.get("/api/eingang")
+def eingang_liste():
+    return jsonify(fotos.liste())
+
+
+@app.get("/api/eingang/<entwurf>")
+def eingang_eintrag(entwurf):
+    try:
+        return jsonify(fotos.entwurf(entwurf))
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+
+
+@app.get("/api/eingang/<entwurf>/bild/<name>.jpg")
+def eingang_bild(entwurf, name):
+    try:
+        return send_file(fotos.bild(entwurf, name), mimetype="image/jpeg")
+    except ValueError:
+        abort(404)
+
+
+@app.post("/api/eingang/<entwurf>/ok")
+def eingang_ok(entwurf):
+    try:
+        bon_id = fotos.ok(entwurf)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    _sensor_wecken()
+    return jsonify({"ok": True, "id": bon_id})
+
+
+@app.post("/api/eingang/<entwurf>/nochmal")
+def eingang_nochmal(entwurf):
+    try:
+        fotos.nochmal(entwurf)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    return jsonify({"ok": True})
 
 
 @app.post("/api/foto/<entwurf>/speichern")
@@ -371,6 +414,7 @@ def foto_verwerfen(entwurf):
         fotos.verwerfen(entwurf)
     except ValueError:
         pass
+    _sensor_wecken()
     return jsonify({"ok": True})
 
 
@@ -446,6 +490,9 @@ if __name__ == "__main__":
             logging.exception("Ergänzen fehlgeschlagen")
         sensor.wake.set()
     erfasser.nach_lauf = nach_lauf
+    SENSOR_WECKEN.append(sensor.wake.set)
+    fotos.nach_lesen = sensor.wake.set
     sensor.start()
     erfasser.start()
+    fotos.start()
     serve(app, host="0.0.0.0", port=8099, threads=6)

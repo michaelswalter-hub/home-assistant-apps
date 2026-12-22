@@ -212,3 +212,21 @@ tr.alt td { opacity: .5; }
 .beleg-inhalt .seite { position: relative; width: 100%; max-width: 420px; }
 .beleg-inhalt .seite img { display: block; }
 .marke { position: absolute; background: rgba(255, 221, 0, .45); outline: 2px solid rgba(240, 180, 0, .9); border-radius: 3px; mix-blend-mode: multiply; pointer-events: none; }
+
+/* --- Eingang für Foto-Bons --- */
+.eingang-bar { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 12px; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--text); font-size: 15px; text-align: left; cursor: pointer; }
+.eingang-bar span { margin-left: auto; font-size: 20px; color: var(--muted); }
+.eingang-zeile { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--grid); }
+.eingang-zeile img { width: 54px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); flex: none; background: var(--surface-2); }
+.eingang-zeile .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.eingang-zeile .info b { font-size: 14.5px; }
+.eingang-zeile .info small { font-size: 12.5px; color: var(--muted); }
+.eingang-zeile .knoepfe { display: flex; gap: 6px; flex: none; }
+.eingang-zeile .knoepfe .btn { padding: 8px 14px; }
+.eingang-zeile.klickbar { cursor: pointer; }
+.kreis.klein { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--grid); border-top-color: var(--accent); animation: spin 1s linear infinite; flex: none; }
+.gesendet { text-align: center; padding: 18px 0 8px; }
+.gesendet .haken { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; background: var(--down); color: #fff; font-size: 34px; line-height: 64px; }
+.warn { color: var(--up); }

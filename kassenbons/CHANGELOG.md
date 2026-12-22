@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Foto-Bons über einen Eingang: Foto machen, „Senden“ – fertig. Der Bon wird im Hintergrund gelesen und wartet im Eingang
+- Eingang (Leiste oben, wenn Belege warten): Vorschau, Laden, Datum, Summe und Summen-Abgleich; „OK“ übernimmt einen Bon direkt, Antippen öffnet ihn zum Prüfen und Korrigieren, „Später“ lässt ihn liegen
+- Belege bleiben im Eingang, bis du sie übernimmst oder verwirfst; nicht lesbare Fotos lassen sich neu lesen
+- Sensor `sensor.kassenbons_monat` meldet `eingang` und `eingang_bereit`
+- Schnellaufnahme `?foto=1`: „Fertig“ springt zurück, wenn ein Rücksprung angegeben ist
+
 ## 0.5.3
 
 - Produkt-Ansicht: Kaufliste mit Preis je Stück (fett) und Gesamtpreis, Kacheln mit Ø-Preis je Stück
