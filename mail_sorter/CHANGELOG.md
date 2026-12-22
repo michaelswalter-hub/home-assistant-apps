@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2
+
+- Aus Dashboard oder iPhone-Kurzbefehl geöffnet (`?zurueck=…`, `?foto=1`, `?kiosk=1`): Seite im Kiosk-Modus ohne Kopfzeile und Seitenleiste von Home Assistant
+- Zurück-Knopf nutzt die Navigations-Schnittstelle von Home Assistant
+
 ## 0.7.1
 
 - Push-Nachricht zu einer einzelnen Mail öffnet direkt diese Mail; Sammel- und Zusammenfassungs-Nachrichten öffnen die Mail-Liste
