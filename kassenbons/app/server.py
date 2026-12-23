@@ -95,6 +95,37 @@ def _sensor_wecken():
         cb()
 
 
+def sonstiges_einsortieren(einmalig: str | None = None) -> int:
+    """Produkte unter „Sonstiges“, die du nicht selbst zugeordnet hast, von der KI neu einsortieren lassen."""
+    if einmalig and store.get(einmalig):
+        return 0
+    rows = store.q("SELECT key, name FROM produkte WHERE warengruppe='Sonstiges' AND COALESCE(von_dir,0)=0 ORDER BY key")
+    geaendert = 0
+    for i in range(0, len(rows), 80):
+        teil = rows[i:i + 80]
+        zuordnung = erfasser.einsortieren([r["name"] for r in teil])
+        with store.tx() as c:
+            for r in teil:
+                g = zuordnung.get(r["name"])
+                if g and g != "Sonstiges":
+                    c.execute("UPDATE produkte SET warengruppe=? WHERE key=? AND COALESCE(von_dir,0)=0", (g, r["key"]))
+                    geaendert += 1
+    if einmalig:
+        store.set(einmalig, True)
+    logging.info("Sonstiges neu einsortiert: %d von %d Produkten", geaendert, len(rows))
+    return geaendert
+
+
+@app.post("/api/sonstiges/einsortieren")
+def sonstiges_einsortieren_api():
+    try:
+        n = sonstiges_einsortieren()
+    except Exception as err:
+        return jsonify({"error": str(err)[:200]}), 500
+    _sensor_wecken()
+    return jsonify({"ok": True, "geaendert": n})
+
+
 def doppelte_ergaenzen():
     """Bons mit ⚠: doppelt gedruckte Zeilen, die die KI nur einmal übernommen hat, nachtragen."""
     for b in store.q("SELECT id, summe, message_id FROM bons WHERE pruefen=1"):
@@ -497,6 +528,10 @@ if __name__ == "__main__":
             doppelte_ergaenzen()
         except Exception:
             logging.exception("Ergänzen fehlgeschlagen")
+        try:
+            sonstiges_einsortieren(einmalig="einsortiert_0_7_1")  # neue Warengruppen seit 0.7.0
+        except Exception:
+            logging.exception("Einsortieren fehlgeschlagen")
         sensor.wake.set()
     erfasser.nach_lauf = nach_lauf
     SENSOR_WECKEN.append(sensor.wake.set)

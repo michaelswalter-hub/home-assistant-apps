@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Produkte unter „Sonstiges“ werden einmalig von der KI in die neuen Warengruppen einsortiert (z. B. Bleifrei 95 → Kraftstoff); selbst zugeordnete Produkte bleiben unverändert
+- Endpunkt `POST /api/sonstiges/einsortieren` zum erneuten Einsortieren
+- Liter-Mengen werden als „l“ statt „Stück“ angezeigt
+
 ## 0.7.0
 
 - Oberkategorien: Lebensmittel, Drogerie, Gesundheit, Haushalt, Tanken & Auto, Mode, Baumarkt & Garten, Elektronik, Freizeit, Gastronomie, Tier, Sonstiges
