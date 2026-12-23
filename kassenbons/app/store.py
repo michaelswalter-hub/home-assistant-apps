@@ -7,11 +7,30 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 
-WARENGRUPPEN = [
-    "Obst & Gemüse", "Brot & Backwaren", "Milch & Eier", "Käse", "Fleisch & Wurst", "Fisch",
-    "Tiefkühl", "Vorrat & Konserven", "Frühstück & Aufstrich", "Süßes & Snacks", "Getränke",
-    "Alkohol", "Kaffee & Tee", "Drogerie & Hygiene", "Haushalt", "Tierbedarf", "Sonstiges",
-]
+# Oberkategorien und ihre Warengruppen (Reihenfolge = Anzeige)
+KATEGORIEN = {
+    "Lebensmittel": ["Obst & Gemüse", "Brot & Backwaren", "Milch & Eier", "Käse", "Fleisch & Wurst", "Fisch",
+                     "Tiefkühl", "Vorrat & Konserven", "Frühstück & Aufstrich", "Süßes & Snacks", "Getränke",
+                     "Alkohol", "Kaffee & Tee"],
+    "Drogerie": ["Drogerie & Hygiene"],
+    "Gesundheit": ["Apotheke & Gesundheit"],
+    "Haushalt": ["Haushalt"],
+    "Tanken & Auto": ["Kraftstoff", "Auto & Zubehör"],
+    "Mode": ["Kleidung & Schuhe"],
+    "Baumarkt & Garten": ["Baumarkt & Garten"],
+    "Elektronik": ["Elektronik"],
+    "Freizeit": ["Bücher, Spiel & Freizeit"],
+    "Gastronomie": ["Restaurant & Café"],
+    "Tier": ["Tierbedarf"],
+    "Sonstiges": ["Sonstiges"],
+}
+WARENGRUPPEN = [g for gruppen in KATEGORIEN.values() for g in gruppen]
+OBER = {g: k for k, gruppen in KATEGORIEN.items() for g in gruppen}
+
+
+def ober(gruppe: str | None) -> str:
+    return OBER.get(gruppe or "Sonstiges", "Sonstiges")
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS bons (
@@ -44,6 +63,7 @@ class Store:
         self._lock = threading.RLock()
         self._c = sqlite3.connect(str(path), check_same_thread=False)
         self._c.row_factory = sqlite3.Row
+        self._c.create_function("ober", 1, ober, deterministic=True)
         self._c.execute("PRAGMA journal_mode=WAL")
         self._c.executescript(SCHEMA)
         cols = {r[1] for r in self._c.execute("PRAGMA table_info(bons)")}

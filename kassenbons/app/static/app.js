@@ -2,7 +2,9 @@
 
 const $ = (id) => document.getElementById(id);
 const api = (p) => `api/${p}`;
-const state = { auswahl: null, tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
+let gespeicherteEbene = "ober";
+try { gespeicherteEbene = localStorage.getItem("kb_ebene") || "ober"; } catch (e) { /* egal */ }
+const state = { ebene: gespeicherteEbene, ober: "", auswahl: null, tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
 const ZEITRAEUME = [["monat", "Dieser Monat"], ["vormonat", "Letzter Monat"], ["3monate", "3 Monate"], ["jahr", "12 Monate"], ["alles", "Alles"]];
 
 function esc(t) {
@@ -26,7 +28,7 @@ async function post(path, body) {
   return d;
 }
 function params(extra = {}) {
-  const vb = state.tab === "produkte" && state.zeitraumVonBis && !extra.von ? state.zeitraumVonBis : {};
+  const vb = (state.tab === "produkte" || state.tab === "gruppen") && state.zeitraumVonBis && !extra.von ? state.zeitraumVonBis : {};
   const p = new URLSearchParams({ zeitraum: state.zeitraum, ...vb, ...extra });
   if (state.laden) p.set("laden", state.laden);
   return p.toString();
@@ -200,19 +202,20 @@ async function loadStatus() {
 function renderFilters() {
   const z = $("zeitraum");
   z.hidden = state.tab === "uebersicht";
-  const vb = state.tab === "produkte" && state.zeitraumVonBis;
+  const vb = (state.tab === "produkte" || state.tab === "gruppen") && state.zeitraumVonBis;
   z.innerHTML = (vb ? `<button class="chip active" data-z="${state.zeitraum}">${datum(vb.von)} – ${datum(vb.bis)} ✕</button>` : "") +
     ZEITRAEUME.map(([k, l]) => `<button class="chip${!vb && state.zeitraum === k ? " active" : ""}" data-z="${k}">${l}</button>`).join("");
 }
 
 async function renderUebersicht() {
-  const u = await get(`uebersicht?raster=${state.raster}${state.laden ? "&laden=" + encodeURIComponent(state.laden) : ""}`);
+  const ob = state.ebene === "ober";
+  const u = await get(`uebersicht?raster=${state.raster}${ob ? "&ebene=ober" : ""}${state.laden ? "&laden=" + encodeURIComponent(state.laden) : ""}`);
   let idx = state.auswahl ? u.reihe.findIndex((r) => r.von === state.auswahl.von) : -1;
   if (idx < 0) idx = u.reihe.length - 1;
   let sel = u.reihe[idx];
   if (!state.auswahl && sel.summe === 0 && idx > 0) { idx -= 1; sel = u.reihe[idx]; }  // laufender Zeitraum noch leer
   state.auswahl = { von: sel.von, bis: sel.bis };
-  const g = await get(`warengruppen?${params({ von: sel.von, bis: sel.bis })}`);
+  const g = await get(`warengruppen?${params({ von: sel.von, bis: sel.bis })}${ob ? "&ebene=ober" : ""}`);
   const m = u.monat;
   const diff = m.vormonat_bis_heute ? ((m.summe - m.vormonat_bis_heute) / m.vormonat_bis_heute) * 100 : null;
   const farbeVon = (gruppe) => { const k = u.top.indexOf(gruppe); return k < 0 ? "var(--s-rest)" : `var(--s${k + 1})`; };
@@ -226,15 +229,16 @@ async function renderUebersicht() {
       <div class="kpi"><span>Ø pro Einkauf</span><b>${eur(u.schnitt_einkauf)}</b><small>letzte 90 Tage</small></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Ausgaben pro ${state.raster === "woche" ? "Woche" : "Monat"} nach Warengruppen</h2>
+      <div class="card-head"><h2>Ausgaben pro ${state.raster === "woche" ? "Woche" : "Monat"}</h2>
         <div class="chips"><button class="chip${state.raster === "monat" ? " active" : ""}" data-r="monat">Monate</button><button class="chip${state.raster === "woche" ? " active" : ""}" data-r="woche">Wochen</button></div></div>
+      <div class="chips ebene"><button class="chip${ob ? " active" : ""}" data-ebene="ober">Kategorien</button><button class="chip${ob ? "" : " active"}" data-ebene="waren">Warengruppen</button></div>
       <div id="verlauf"></div>
       <p class="note">Vormonat gesamt: ${eur(m.vormonat)}</p>
     </div>
     <div class="card" id="auswahlKarte">
       <div class="card-head"><h2>${esc(titel)}</h2><b>${eur(sel.summe)}</b></div>
       <p class="note" style="margin:-4px 0 12px">${sel.anzahl} Einkäufe · tippe im Diagramm auf einen anderen Balken</p>
-      ${g.gruppen.length ? `<div class="hbars">${g.gruppen.map((x) => `<div class="hbar" data-gruppe="${esc(x.gruppe)}">
+      ${g.gruppen.length ? `<div class="hbars">${g.gruppen.map((x) => `<div class="hbar" ${ob ? `data-ober="${esc(x.gruppe)}"` : `data-gruppe="${esc(x.gruppe)}"`}>
         <div class="hbar-top"><span><i class="swatch" style="background:${farbeVon(x.gruppe)}"></i>${esc(x.gruppe)}</span><b>${eur(x.summe)}<span class="p">${Math.round((x.summe / (gsum || 1)) * 100)} %</span></b></div>
         <div class="hbar-track"><div class="hbar-fill" style="width:${(x.summe / gmax) * 100}%;background:${farbeVon(x.gruppe)}"></div></div></div>`).join("")}</div>
         ${g.extra.rabatt || g.extra.pfand || g.extra.pfandrueckgabe ? `<p class="note">${g.extra.rabatt ? `Rabatte ${eur(g.extra.rabatt)}. ` : ""}${g.extra.pfand || g.extra.pfandrueckgabe ? `Pfand netto ${eur((g.extra.pfand || 0) + (g.extra.pfandrueckgabe || 0))}.` : ""}</p>` : ""}`
@@ -252,16 +256,29 @@ async function renderUebersicht() {
 
 async function renderGruppen() {
   const g = await get(`warengruppen?${params()}`);
-  const sum = g.gruppen.reduce((a, x) => a + x.summe, 0), max = Math.max(...g.gruppen.map((x) => x.summe), 1);
-  const ex = g.extra;
+  const sum = g.gruppen.reduce((a, x) => a + x.summe, 0);
+  const ex = g.extra, kat = state.status.kategorien || {};
+  const jeGruppe = Object.fromEntries(g.gruppen.map((x) => [x.gruppe, x]));
+  const bloecke = Object.entries(kat).map(([name, gruppen]) => {
+    const teile = gruppen.map((n) => jeGruppe[n]).filter(Boolean).sort((a, b) => b.summe - a.summe);
+    return { name, teile, summe: teile.reduce((a, x) => a + x.summe, 0) };
+  }).filter((k) => k.teile.length).sort((a, b) => b.summe - a.summe);
+  const max = Math.max(...g.gruppen.map((x) => x.summe), 1);
   $("view").innerHTML = `<div class="card">
-    <div class="card-head"><h2>Warengruppen</h2><b>${eur(sum)}</b></div>
-    ${g.gruppen.length ? `<div class="hbars">${g.gruppen.map((x) => `<div class="hbar" data-gruppe="${esc(x.gruppe)}">
-      <div class="hbar-top"><span>${esc(x.gruppe)}</span><b>${eur(x.summe)}<span class="p">${Math.round((x.summe / sum) * 100)} %</span></b></div>
-      <div class="hbar-track"><div class="hbar-fill" style="width:${(x.summe / max) * 100}%"></div></div></div>`).join("")}</div>
-      <p class="note">Artikel ohne Rabatte und Pfand.${ex.rabatt ? ` Rabatte: ${eur(ex.rabatt)}.` : ""}${ex.pfand || ex.pfandrueckgabe ? ` Pfand: ${eur((ex.pfand || 0) + (ex.pfandrueckgabe || 0))} (netto).` : ""} Tippe auf eine Gruppe für ihre Produkte.</p>`
+    <div class="card-head"><h2>Kategorien &amp; Warengruppen</h2><b>${eur(sum)}</b></div>
+    ${bloecke.length ? bloecke.map((k) => `<div class="kategorie${state.ober === k.name ? " gewaehlt" : ""}" data-kat="${esc(k.name)}">
+      <div class="kategorie-kopf"><b>${esc(k.name)}</b><b>${eur(k.summe)}<span class="p">${Math.round((k.summe / (sum || 1)) * 100)} %</span></b></div>
+      <div class="hbars">${k.teile.map((x) => `<div class="hbar" data-gruppe="${esc(x.gruppe)}">
+        <div class="hbar-top"><span>${esc(x.gruppe)}</span><b>${eur(x.summe)}<span class="p">${Math.round((x.summe / (sum || 1)) * 100)} %</span></b></div>
+        <div class="hbar-track"><div class="hbar-fill" style="width:${(x.summe / max) * 100}%"></div></div></div>`).join("")}</div></div>`).join("")
+      + `<p class="note">Artikel ohne Rabatte und Pfand.${ex.rabatt ? ` Rabatte: ${eur(ex.rabatt)}.` : ""}${ex.pfand || ex.pfandrueckgabe ? ` Pfand: ${eur((ex.pfand || 0) + (ex.pfandrueckgabe || 0))} (netto).` : ""} Tippe auf eine Warengruppe für ihre Produkte.</p>`
       : `<div class="empty">Keine Bons in diesem Zeitraum.</div>`}
   </div>`;
+  if (state.ober) {
+    const el = document.querySelector(`.kategorie[data-kat="${CSS.escape(state.ober)}"]`);
+    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    state.ober = "";
+  }
 }
 
 async function renderProdukte() {
@@ -363,7 +380,8 @@ function gruppePicker(key, name, current) {
   const el = $("picker");
   el.innerHTML = `<div class="picker-backdrop" data-pclose></div><div class="picker-panel">
     <div class="picker-title">Warengruppe für „${esc(name)}“<button class="link" data-pclose>Abbrechen</button></div>
-    <div class="picker-grid">${state.status.warengruppen.map((g) => `<button class="pick${g === current ? " current" : ""}" data-pick="${esc(g)}">${esc(g)}</button>`).join("")}</div>
+    ${Object.entries(state.status.kategorien || { Warengruppen: state.status.warengruppen }).map(([kat, gruppen]) => `<div class="picker-kat">${esc(kat)}</div>
+    <div class="picker-grid">${gruppen.map((g) => `<button class="pick${g === current ? " current" : ""}" data-pick="${esc(g)}">${esc(g)}</button>`).join("")}</div>`).join("")}
     <p class="note">Gilt für alle Käufe dieses Produkts.</p></div>`;
   el.hidden = false;
   el.onclick = async (e) => {
@@ -413,11 +431,15 @@ document.addEventListener("click", (e) => {
   if (z) { state.zeitraum = z.dataset.z; state.zeitraumVonBis = null; render(); return; }
   const r = e.target.closest("[data-r]");
   if (r) { state.raster = r.dataset.r; state.auswahl = null; render(); return; }
+  const eb = e.target.closest("[data-ebene]");
+  if (eb) { state.ebene = eb.dataset.ebene; try { localStorage.setItem("kb_ebene", state.ebene); } catch (err) { /* egal */ } render(); return; }
+  const ob = e.target.closest("[data-ober]");
+  if (ob) { state.ober = ob.dataset.ober; state.zeitraumVonBis = state.auswahl ? { ...state.auswahl } : null; state.tab = "gruppen"; render(); return; }
   const go = e.target.closest("[data-goto]");
   if (go) { state.tab = go.dataset.goto; render(); return; }
   const g = e.target.closest(".hbar");
   if (g) {
-    state.zeitraumVonBis = state.tab === "uebersicht" && state.auswahl ? { ...state.auswahl } : null;
+    state.zeitraumVonBis = state.tab === "uebersicht" && state.auswahl ? { ...state.auswahl } : state.tab === "gruppen" ? state.zeitraumVonBis : null;
     state.gruppe = g.dataset.gruppe; state.tab = "produkte"; render(); return;
   }
   if (e.target.closest("[data-cleargruppe]")) { state.gruppe = ""; renderProdukte(); return; }
@@ -618,7 +640,7 @@ function posZeile(p, i) {
     <input class="preis" inputmode="decimal" value="${komma(p.preis)}" aria-label="Preis">
     <button class="weg" data-posweg="${i}" aria-label="Position entfernen">✕</button>
     ${art === "artikel"
-      ? `<select class="gruppe" aria-label="Warengruppe">${gruppen.map((g) => `<option${g === p.warengruppe ? " selected" : ""}>${esc(g)}</option>`).join("")}</select>`
+      ? `<select class="gruppe" aria-label="Warengruppe">${Object.entries(state.status.kategorien || { "": gruppen }).map(([kat, gs]) => `<optgroup label="${esc(kat)}">${gs.map((g) => `<option${g === p.warengruppe ? " selected" : ""}>${esc(g)}</option>`).join("")}</optgroup>`).join("")}</select>`
       : `<span class="art">${{ rabatt: "Rabatt", pfand: "Pfand", pfandrueckgabe: "Pfandrückgabe" }[art] || art}</span>`}
     ${p.menge && p.menge !== 1 ? `<span class="menge">${Number(p.menge).toLocaleString("de-DE")} ${esc(p.einheit || "")}${p.einzelpreis ? " × " + eur(p.einzelpreis) : ""}</span>` : ""}
   </div>`;

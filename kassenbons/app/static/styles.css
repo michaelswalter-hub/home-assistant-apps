@@ -235,3 +235,13 @@ tr.alt td { opacity: .5; }
 .eingang-zeile img { cursor: zoom-in; }
 .eingang-zeile .knoepfe.senkrecht { flex-direction: column; }
 @media (max-width: 420px) { .tabs { gap: 0; padding: 3px; } .tab { padding: 9px 5px; font-size: 13px; } .tab .zahl { margin-left: 3px; } }
+
+/* --- Oberkategorien --- */
+.chips.ebene { margin: -4px 0 10px; }
+.kategorie { padding: 10px 0 4px; border-top: 1px solid var(--grid); scroll-margin-top: 12px; }
+.kategorie:first-of-type { border-top: 0; }
+.kategorie.gewaehlt { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 10px; padding-left: 8px; padding-right: 8px; }
+.kategorie-kopf { display: flex; justify-content: space-between; align-items: baseline; font-size: 15.5px; margin-bottom: 2px; }
+.kategorie-kopf .p { margin-left: 6px; font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.kategorie .hbars { padding-left: 10px; border-left: 2px solid var(--grid); }
+.picker-kat { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 4px; }
