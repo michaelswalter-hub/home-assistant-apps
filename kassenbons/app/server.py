@@ -16,7 +16,7 @@ from waitress import serve
 from erfassen import Erfasser, produkt_key
 from foto import LAEDEN, FotoBons
 from markierung import fehlende_doppelte, finden, zeilen
-from store import WARENGRUPPEN, Store
+from store import KATEGORIEN, WARENGRUPPEN, Store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DATA = Path(os.environ.get("BON_DATA_DIR", "/data/bons"))
@@ -133,6 +133,7 @@ def status():
         "laeden_vorschlag": LAEDEN,
         "eingang": fotos.anzahl(),
         "warengruppen": WARENGRUPPEN,
+        "kategorien": KATEGORIEN,
         "ki": bool(erfasser.api_key),
     })
 
@@ -183,15 +184,16 @@ def uebersicht():
             if k in buckets:
                 buckets[k]["summe"] += r["summe"] or 0
                 buckets[k]["anzahl"] += 1
-    # Warengruppen je Balken: die 7 größten Gruppen (über die ganze Zeit, damit die Farben stabil bleiben)
+    # Gruppen je Balken: die 7 größten (über die ganze Zeit, damit die Farben stabil bleiben)
+    gx = gruppen_ausdruck()
     top = [r["gruppe"] for r in store.q(f"""
-        SELECT COALESCE(pr.warengruppe,'Sonstiges') gruppe, SUM(p.preis) s FROM positionen p
+        SELECT {gx} gruppe, SUM(p.preis) s FROM positionen p
         JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
-        WHERE p.art='artikel' AND COALESCE(pr.warengruppe,'Sonstiges')<>'Sonstiges' {lf}
+        WHERE p.art='artikel' AND {gx}<>'Sonstiges' {lf}
         GROUP BY gruppe ORDER BY s DESC LIMIT 7""", tuple(lp))]
     erster = min(v["von"] for v in buckets.values())
     for r in store.q(f"""
-        SELECT b.datum, COALESCE(pr.warengruppe,'Sonstiges') gruppe, SUM(p.preis) s FROM positionen p
+        SELECT b.datum, {gx} gruppe, SUM(p.preis) s FROM positionen p
         JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
         WHERE p.art='artikel' AND b.datum>=? {lf} GROUP BY b.datum, gruppe""", (erster, *lp)):
         if r["gruppe"] not in top:
@@ -233,12 +235,19 @@ def uebersicht():
 
 
 # --- Warengruppen --------------------------------------------------------------------
+def gruppen_ausdruck() -> str:
+    """?ebene=ober fasst Warengruppen zu Oberkategorien (Lebensmittel, Tanken & Auto …) zusammen."""
+    g = "COALESCE(pr.warengruppe, 'Sonstiges')"
+    return f"ober({g})" if request.args.get("ebene") == "ober" else g
+
+
 @app.get("/api/warengruppen")
 def warengruppen():
     von, bis = zeitraum()
     lf, lp = laden_filter()
+    gx = gruppen_ausdruck()
     rows = store.q(f"""
-        SELECT COALESCE(pr.warengruppe, 'Sonstiges') gruppe, SUM(p.preis) summe, COUNT(*) anzahl
+        SELECT {gx} gruppe, SUM(p.preis) summe, COUNT(*) anzahl
         FROM positionen p JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
         WHERE p.art='artikel' AND b.datum>=? AND b.datum<=? {lf}
         GROUP BY gruppe ORDER BY summe DESC""", (von, bis, *lp))

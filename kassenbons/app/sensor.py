@@ -29,10 +29,13 @@ class Sensor:
     def melden(self):
         if not self.token:
             return
-        u = self._json("/api/uebersicht?raster=monat")
-        sel = next((r for r in reversed(u["reihe"]) if r["summe"] > 0), u["reihe"][-1])
-        g = self._json(f"/api/warengruppen?von={u['reihe'][-1]['von']}&bis={u['reihe'][-1]['bis']}")
+        u = self._json("/api/uebersicht?raster=monat&ebene=ober")
+        von, bis = u["reihe"][-1]["von"], u["reihe"][-1]["bis"]
+        g = self._json(f"/api/warengruppen?von={von}&bis={bis}")
+        k = self._json(f"/api/warengruppen?von={von}&bis={bis}&ebene=ober")
+        uw = self._json("/api/uebersicht?raster=monat")
         farbe = lambda gruppe: FARBEN[u["top"].index(gruppe)] if gruppe in u["top"] else REST
+        farbe_w = lambda gruppe: FARBEN[uw["top"].index(gruppe)] if gruppe in uw["top"] else REST
         bons = self._json("/api/bons?zeitraum=3monate")[:6]
         produkte = self._json("/api/produkte?zeitraum=monat&sort=summe")[:5]
         eingang = self._json("/api/eingang")
@@ -43,7 +46,8 @@ class Sensor:
             "vormonat_bis_heute": m["vormonat_bis_heute"], "vormonat": m["vormonat"],
             "einkaeufe": m["einkaeufe"], "einkaeufe_vormonat": m["einkaeufe_vormonat"],
             "schnitt_einkauf": u["schnitt_einkauf"],
-            "gruppen": [{"name": x["gruppe"], "summe": x["summe"], "farbe": farbe(x["gruppe"])} for x in g["gruppen"]],
+            "kategorien": [{"name": x["gruppe"], "summe": x["summe"], "farbe": farbe(x["gruppe"])} for x in k["gruppen"]],
+            "gruppen": [{"name": x["gruppe"], "summe": x["summe"], "farbe": farbe_w(x["gruppe"])} for x in g["gruppen"]],
             "verlauf": [{"label": r["label"], "summe": r["summe"], "anzahl": r["anzahl"],
                          "teile": [{"farbe": farbe(k), "summe": v} for k, v in
                                    sorted(r["gruppen"].items(), key=lambda kv: u["top"].index(kv[0]))]

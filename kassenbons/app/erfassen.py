@@ -33,7 +33,10 @@ Regeln:
 - Steht eine Mengenzeile wie „2 x 0,89“ oder „0,512 kg x 2,99 EUR/kg“ beim Artikel: menge und einzelpreis daraus, preis = Gesamtbetrag. Sonst menge=1, einzelpreis=preis.
 - einheit: "stk", "kg" oder "l".
 - produkt: verständlicher, einheitlicher Produktname ohne Abkürzungen und ohne Menge/Preis, z. B. „BIO BANANEN“ → „Bio Bananen“, „MILCH 3,5% 1L“ → „Frische Milch 3,5 %“. Gleiche Produkte immer gleich benennen.
-- warengruppe: genau eine aus der Liste. Rabatt- und Pfandzeilen: "Sonstiges".
+- warengruppe: genau eine aus der Liste. Rabatt- und Pfandzeilen: "Sonstiges". Beispiele außerhalb von Lebensmitteln:
+  Benzin/Diesel/AdBlue/Strom an der Ladesäule → "Kraftstoff"; Autowäsche, Motoröl, Scheibenwischer → "Auto & Zubehör";
+  Medikamente, Pflaster, Apothekenartikel → "Apotheke & Gesundheit"; Kleidung, Schuhe → "Kleidung & Schuhe";
+  Speisen und Getränke im Restaurant, Café, Imbiss → "Restaurant & Café".
 - KEINE Positionen für Zahlungszeilen: Zahlart (EdekaApp, App-Zahlung, Bar, EC-Karte, girocard, Kreditkarte, PayPal, Gutscheinkarte), „Gegeben“, „Rückgeld“, „Zwischensumme“, „Summe“, MwSt-Aufstellung, Payback-Punktestand.
 - Steht dieselbe Zeile mehrmals auf dem Bon (auch direkt untereinander), wurde der Artikel mehrmals gekauft: jede dieser Zeilen als eigene Position erfassen.
 - Wirklich JEDE Artikelzeile erfassen, auch bei langen Bons über mehrere Seiten. Die Positionen müssen zusammen die Summe ergeben.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0
+
+- Oberkategorien: Lebensmittel, Drogerie, Gesundheit, Haushalt, Tanken & Auto, Mode, Baumarkt & Garten, Elektronik, Freizeit, Gastronomie, Tier, Sonstiges
+- Neue Warengruppen: Kraftstoff, Auto & Zubehör, Apotheke & Gesundheit, Kleidung & Schuhe, Baumarkt & Garten, Elektronik, Bücher, Spiel & Freizeit, Restaurant & Café
+- Übersicht: Umschalter Kategorien / Warengruppen (wird gemerkt); Tipp auf eine Kategorie öffnet sie im Reiter „Gruppen“ für denselben Monat
+- Reiter „Gruppen“: Kategorien mit ihren Warengruppen darunter
+- Auswahl der Warengruppe nach Kategorien gegliedert
+- Sensor: neues Attribut `kategorien`, Verlauf nach Kategorien
+
 ## 0.6.2
 
 - Eingang als eigener Reiter (mit Anzahl), immer erreichbar – auch wenn er leer ist; `?eingang=1` öffnet ihn direkt
