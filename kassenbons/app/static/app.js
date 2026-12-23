@@ -304,7 +304,7 @@ async function renderProdukte() {
     const trend = a === null || a === undefined ? "" : `<span class="${a > 0 ? "up" : a < 0 ? "down" : ""}">${a > 0 ? "▲" : a < 0 ? "▼" : "="} ${pct(a)}</span>`;
     return `<div class="row" data-key="${esc(p.key)}">
       <span class="name">${esc(p.name)}</span><span class="val">${eur(p.summe)}</span>
-      <span class="sub"><button class="pill" data-gruppe-edit="${esc(p.key)}" data-name="${esc(p.name)}" data-current="${esc(p.gruppe)}">${esc(p.gruppe)}</button> · ${p.kaeufe}× gekauft${p.menge && Math.abs(p.menge - p.kaeufe) > 0.001 ? ` · ${p.menge.toLocaleString("de-DE")} ${p.einheit === "kg" ? "kg" : "Stück"}` : ""}</span>
+      <span class="sub"><button class="pill" data-gruppe-edit="${esc(p.key)}" data-name="${esc(p.name)}" data-current="${esc(p.gruppe)}">${esc(p.gruppe)}</button> · ${p.kaeufe}× gekauft${p.menge && Math.abs(p.menge - p.kaeufe) > 0.001 ? ` · ${p.menge.toLocaleString("de-DE")} ${p.einheit === "kg" ? "kg" : p.einheit === "l" ? "l" : "Stück"}` : ""}</span>
       <span class="sub2">${p.preis_aktuell ? `${eur(p.preis_aktuell)}<small class="note" style="margin:0">/${p.einheit === "kg" ? "kg" : p.einheit === "l" ? "l" : "Stk"}</small>` : ""} ${trend}</span></div>`;
   }).join("") : `<div class="empty">Keine Produkte gefunden.</div>`;
 }
@@ -346,7 +346,7 @@ async function openProdukt(key) {
   const p = await get(`produkt?${params({ key })}`);
   const k = p.kaeufe, pts = k.filter((x) => x.einzelpreis).map((x) => ({ d: x.datum, v: x.einzelpreis, extra: `${x.laden}${x.menge !== 1 ? `, ${x.menge.toLocaleString("de-DE")} ${x.einheit}` : ""}` }));
   const z = p.zeitraum, g = p.gesamt;
-  const stueck = (x) => (x.menge && Math.abs(x.menge - x.kaeufe) > 0.001) ? ` · ${x.menge.toLocaleString("de-DE")} ${k[0] && k[0].einheit === "kg" ? "kg" : "Stück"}` : "";
+  const stueck = (x) => (x.menge && Math.abs(x.menge - x.kaeufe) > 0.001) ? ` · ${x.menge.toLocaleString("de-DE")} ${k[0] && k[0].einheit === "kg" ? "kg" : k[0] && k[0].einheit === "l" ? "l" : "Stück"}` : "";
   const je = k[0] && k[0].einheit === "kg" ? "kg" : k[0] && k[0].einheit === "l" ? "l" : "Stück";
   const schnitt = (x) => x.menge > 0 ? `<br>Ø ${eur(x.summe / x.menge)} je ${je}` : "";
   const zname = state.zeitraumVonBis ? `${datum(z.von)} – ${datum(z.bis)}` : (ZEITRAEUME.find((x) => x[0] === state.zeitraum) || ["", "Zeitraum"])[1];
