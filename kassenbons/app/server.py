@@ -126,6 +126,149 @@ def sonstiges_einsortieren_api():
     return jsonify({"ok": True, "geaendert": n})
 
 
+PG_LOCK = threading.Lock()
+
+
+def produktgruppen_zuordnen() -> int:
+    """Produkten ohne Produktgruppe eine zuordnen lassen ("" = bewusst keine Gruppe)."""
+    if not erfasser.api_key or not PG_LOCK.acquire(blocking=False):
+        return 0
+    try:
+        n = 0
+        while True:
+            rows = store.q("SELECT key, name FROM produkte WHERE produktgruppe IS NULL ORDER BY key LIMIT 100")
+            if not rows:
+                break
+            bekannte = [r["produktgruppe"] for r in store.q(
+                "SELECT produktgruppe, COUNT(*) c FROM produkte WHERE produktgruppe<>'' GROUP BY produktgruppe ORDER BY c DESC")]
+            zu = erfasser.produktgruppen([r["name"] for r in rows], bekannte)
+            with store.tx() as c:
+                for r in rows:
+                    c.execute("UPDATE produkte SET produktgruppe=? WHERE key=? AND produktgruppe IS NULL",
+                              (zu.get(r["name"]) or "", r["key"]))
+            n += len(rows)
+        if n:
+            logging.info("Produktgruppen zugeordnet: %d Produkte", n)
+        return n
+    finally:
+        PG_LOCK.release()
+
+
+def produktgruppen_im_hintergrund():
+    threading.Thread(target=lambda: _sicher(produktgruppen_zuordnen), daemon=True).start()
+
+
+def _sicher(fn):
+    try:
+        fn()
+    except Exception:
+        logging.exception("%s fehlgeschlagen", fn.__name__)
+
+
+def preisindex(reihen: dict[str, list[tuple[str, float]]]) -> list[dict]:
+    """Verketteter Preisindex je Monat (100 = erster Monat). reihen: Produkt → [(datum, einzelpreis)] sortiert.
+    Jeder Kauf wird mit dem letzten Preis desselben Produkts verglichen – so stören unterschiedliche
+    Packungsgrößen und Marken innerhalb der Gruppe nicht."""
+    monate: dict[str, list[float]] = {}
+    letzter: dict[str, float] = {}
+    alle = sorted((d, k, p) for k, r in reihen.items() for d, p in r if p and p > 0)
+    for d, k, p in alle:
+        m = d[:7]
+        monate.setdefault(m, [])
+        if k in letzter:
+            monate[m].append(p / letzter[k])
+        letzter[k] = p
+    index, out = 100.0, []
+    for m in sorted(monate):
+        q = monate[m]
+        if q:
+            g = 1.0
+            for x in q:
+                g *= x
+            index *= g ** (1 / len(q))
+        out.append({"d": m + "-15", "v": round(index, 1), "n": len(q)})
+    return out
+
+
+def _aenderung(idx: list[dict], monate: int | None = 12):
+    if len(idx) < 2:
+        return None
+    jetzt = idx[-1]
+    if monate is None:
+        basis = idx[0]
+    else:
+        grenze = (date.fromisoformat(jetzt["d"]) - timedelta(days=30 * monate)).isoformat()
+        frueher = [x for x in idx if x["d"] <= grenze]
+        basis = frueher[-1] if frueher else idx[0]
+    return round((jetzt["v"] / basis["v"] - 1) * 100, 1) if basis["v"] else None
+
+
+def _gruppen_reihen(where: str = "", params: tuple = ()):
+    reihen: dict[str, dict[str, list]] = {}
+    for r in store.q(f"""SELECT pr.produktgruppe g, p.produkt_key k, b.datum d, p.einzelpreis ep
+            FROM positionen p JOIN bons b ON b.id=p.bon_id JOIN produkte pr ON pr.key=p.produkt_key
+            WHERE p.art='artikel' AND pr.produktgruppe<>'' AND p.einzelpreis IS NOT NULL {where}
+            ORDER BY b.datum""", params):
+        reihen.setdefault(r["g"], {}).setdefault(r["k"], []).append((r["d"], r["ep"]))
+    return reihen
+
+
+@app.get("/api/produktgruppen")
+def produktgruppen_liste():
+    von, bis = zeitraum()
+    lf, lp = laden_filter()
+    where, params = "", []
+    if request.args.get("q"):
+        where = " AND (pr.produktgruppe LIKE ? OR p.produkt LIKE ?)"
+        params = [f"%{request.args['q']}%"] * 2
+    rows = store.q(f"""SELECT pr.produktgruppe name, SUM(p.preis) summe, COUNT(DISTINCT p.bon_id) kaeufe,
+            COUNT(DISTINCT p.produkt_key) produkte, MAX(pr.warengruppe) warengruppe, MAX(b.datum) zuletzt
+            FROM positionen p JOIN bons b ON b.id=p.bon_id JOIN produkte pr ON pr.key=p.produkt_key
+            WHERE p.art='artikel' AND pr.produktgruppe<>'' AND b.datum>=? AND b.datum<=? {lf} {where}
+            GROUP BY pr.produktgruppe""", (von, bis, *lp, *params))
+    reihen = _gruppen_reihen()
+    haeufig = {}
+    for r in store.q("""SELECT produktgruppe g, warengruppe w, COUNT(*) n FROM produkte WHERE produktgruppe<>''
+                        GROUP BY g, w ORDER BY n"""):
+        haeufig[r["g"]] = r["w"]  # die häufigste kommt zuletzt
+    out = []
+    for r in rows:
+        r["warengruppe"] = haeufig.get(r["name"], r["warengruppe"])
+        idx = preisindex(reihen.get(r["name"], {}))
+        out.append({**r, "summe": round(r["summe"] or 0, 2), "aenderung_12m": _aenderung(idx, 12),
+                    "aenderung": _aenderung(idx, None), "vergleiche": sum(x["n"] for x in idx)})
+    sort = request.args.get("sort", "summe")
+    key = {"summe": lambda x: -x["summe"], "kaeufe": lambda x: -x["kaeufe"], "name": lambda x: x["name"].lower(),
+           "preis": lambda x: -(x["aenderung_12m"] if x["aenderung_12m"] is not None else -999)}.get(sort, lambda x: -x["summe"])
+    out.sort(key=key)
+    offen = store.one("SELECT COUNT(*) n FROM produkte WHERE produktgruppe IS NULL")["n"]
+    return jsonify({"gruppen": out[:500], "offen": offen})
+
+
+@app.get("/api/produktgruppe")
+def produktgruppe():
+    name = request.args.get("name", "")
+    von, bis = zeitraum()
+    produkte_ = store.q("""SELECT pr.key, pr.name, pr.warengruppe, SUM(p.preis) summe, COUNT(DISTINCT p.bon_id) kaeufe,
+            SUM(p.menge) menge, MAX(p.einheit) einheit, MAX(b.datum) zuletzt,
+            SUM(CASE WHEN b.datum>=? AND b.datum<=? THEN p.preis ELSE 0 END) summe_zeitraum
+            FROM produkte pr JOIN positionen p ON p.produkt_key=pr.key AND p.art='artikel' JOIN bons b ON b.id=p.bon_id
+            WHERE pr.produktgruppe=? GROUP BY pr.key ORDER BY summe DESC""", (von, bis, name))
+    reihen = _gruppen_reihen(" AND pr.produktgruppe=?", (name,)).get(name, {})
+    letzte = {k: r[-1][1] for k, r in reihen.items() if r}
+    for x in produkte_:
+        x["preis_aktuell"] = letzte.get(x["key"])
+        x["summe"] = round(x["summe"] or 0, 2)
+    idx = preisindex(reihen)
+    return jsonify({"name": name, "produkte": produkte_, "index": idx,
+                    "aenderung_12m": _aenderung(idx, 12), "aenderung": _aenderung(idx, None),
+                    "summe": round(sum(x["summe"] for x in produkte_), 2),
+                    "summe_zeitraum": round(sum(x["summe_zeitraum"] or 0 for x in produkte_), 2),
+                    "zeitraum": {"von": von, "bis": bis},
+                    "alle": [r["produktgruppe"] for r in store.q(
+                        "SELECT DISTINCT produktgruppe FROM produkte WHERE produktgruppe<>'' ORDER BY produktgruppe")]})
+
+
 def doppelte_ergaenzen():
     """Bons mit ⚠: doppelt gedruckte Zeilen, die die KI nur einmal übernommen hat, nachtragen."""
     for b in store.q("SELECT id, summe, message_id FROM bons WHERE pruefen=1"):
@@ -353,6 +496,13 @@ def produkt_aendern():
     _sensor_wecken()
     body = request.get_json(force=True) or {}
     key = produkt_key(body.get("key", ""))
+    if "produktgruppe" in body:
+        pg = str(body.get("produktgruppe") or "").strip()[:40]
+        with store.tx() as c:
+            c.execute("INSERT INTO produkte(key,name,warengruppe,produktgruppe,pg_von_dir) VALUES(?,?,'Sonstiges',?,1) "
+                      "ON CONFLICT(key) DO UPDATE SET produktgruppe=excluded.produktgruppe, pg_von_dir=1",
+                      (key, body.get("name") or key, pg))
+        return jsonify({"ok": True})
     gruppe = body.get("warengruppe")
     if gruppe not in WARENGRUPPEN:
         return jsonify({"error": "Unbekannte Warengruppe"}), 400
@@ -426,6 +576,7 @@ def eingang_ok(entwurf):
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
     _sensor_wecken()
+    produktgruppen_im_hintergrund()
     return jsonify({"ok": True, "id": bon_id})
 
 
@@ -445,6 +596,7 @@ def foto_speichern(entwurf):
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
     _sensor_wecken()
+    produktgruppen_im_hintergrund()
     return jsonify({"ok": True, "id": bon_id})
 
 
@@ -532,6 +684,7 @@ if __name__ == "__main__":
             sonstiges_einsortieren(einmalig="einsortiert_0_7_1")  # neue Warengruppen seit 0.7.0
         except Exception:
             logging.exception("Einsortieren fehlgeschlagen")
+        _sicher(produktgruppen_zuordnen)
         sensor.wake.set()
     erfasser.nach_lauf = nach_lauf
     SENSOR_WECKEN.append(sensor.wake.set)

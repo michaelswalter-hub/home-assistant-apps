@@ -4,7 +4,9 @@ const $ = (id) => document.getElementById(id);
 const api = (p) => `api/${p}`;
 let gespeicherteEbene = "ober";
 try { gespeicherteEbene = localStorage.getItem("kb_ebene") || "ober"; } catch (e) { /* egal */ }
-const state = { ebene: gespeicherteEbene, ober: "", auswahl: null, tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
+let gespeichertePansicht = "produkte";
+try { gespeichertePansicht = localStorage.getItem("kb_pansicht") || "produkte"; } catch (e) { /* egal */ }
+const state = { pansicht: gespeichertePansicht, ebene: gespeicherteEbene, ober: "", auswahl: null, tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
 const ZEITRAEUME = [["monat", "Dieser Monat"], ["vormonat", "Letzter Monat"], ["3monate", "3 Monate"], ["jahr", "12 Monate"], ["alles", "Alles"]];
 
 function esc(t) {
@@ -134,8 +136,8 @@ function stackedChart(el, reihe, top, gewaehlt, onPick) {
   if (onPick) svg.addEventListener("click", (e) => { const h = e.target.closest(".hit"); if (h) { hideTip(); onPick(Number(h.dataset.i)); } });
 }
 
-function lineChart(el, pts) {
-  el._redraw = () => lineChart(el, pts);
+function lineChart(el, pts, fmt = eur) {
+  el._redraw = () => lineChart(el, pts, fmt);
   const W = Math.max(280, el.clientWidth || 640), H = 180, L = 48, R = 10, T = 12, B = 24;
   const vals = pts.map((p) => p.v);
   let lo = Math.min(...vals), hi = Math.max(...vals);
@@ -147,7 +149,7 @@ function lineChart(el, pts) {
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" style="height:${H}px">`;
   for (let i = 0; i <= 3; i++) {
     const v = lo + ((hi - lo) / 3) * i;
-    s += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${eur(v)}</text>`;
+    s += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
   }
   s += `<text class="axis" x="${L}" y="${H - 6}">${datum(pts[0].d)}</text><text class="axis" x="${W - R}" y="${H - 6}" text-anchor="end">${datum(pts[pts.length - 1].d)}</text>`;
   s += `<path class="line" d="${pts.map((p, i) => `${i ? "L" : "M"}${x(p.d)},${y(p.v)}`).join(" ")}"/>`;
@@ -158,7 +160,7 @@ function lineChart(el, pts) {
     const h = e.target.closest(".hit");
     if (!h) { hideTip(); return; }
     const p = pts[h.dataset.i];
-    showTip(`${datum(p.d)}<br><b>${eur(p.v)}</b>${p.extra ? `<br>${esc(p.extra)}` : ""}`, e.clientX, e.clientY);
+    showTip(`${p.label || datum(p.d)}<br><b>${fmt(p.v)}</b>${p.extra ? `<br>${esc(p.extra)}` : ""}`, e.clientX, e.clientY);
   });
   svg.addEventListener("pointerleave", hideTip);
 }
@@ -285,10 +287,14 @@ async function renderProdukte() {
   const extra = { sort: state.sort };
   if (state.q) extra.q = state.q;
   if (state.gruppe) extra.gruppe = state.gruppe;
-  const rows = await get(`produkte?${params(extra)}`);
+  const gm = state.pansicht === "gruppen";
+  const daten = gm ? await get(`produktgruppen?${params(extra)}`) : null;
+  const rows = gm ? daten.gruppen : await get(`produkte?${params(extra)}`);
   const view = $("view");
-  if (!view.querySelector("#produktSuche")) {
-    view.innerHTML = `<label class="search"><span>⌕</span><input id="produktSuche" type="search" placeholder="Produkt suchen …"></label>
+  if (!view.querySelector("#produktSuche") || view.dataset.liste !== state.pansicht) {
+    view.dataset.liste = state.pansicht;
+    view.innerHTML = `<div class="chips pansicht"><button class="chip${gm ? "" : " active"}" data-pansicht="produkte">Produkte</button><button class="chip${gm ? " active" : ""}" data-pansicht="gruppen">Produktgruppen</button></div>
+      <label class="search"><span>⌕</span><input id="produktSuche" type="search" placeholder="${gm ? "Produktgruppe suchen …" : "Produkt suchen …"}"></label>
       <div class="filters"><select id="sortSelect"><option value="summe">Meiste Ausgaben</option><option value="kaeufe">Am häufigsten</option><option value="preis">Stärkste Preiserhöhung</option><option value="name">Name</option></select>
       <span id="gruppeFilter"></span></div><div id="produktListe" class="rows"></div>`;
     $("produktSuche").value = state.q;
@@ -299,6 +305,17 @@ async function renderProdukte() {
   }
   $("gruppeFilter").innerHTML = state.gruppe ? `<button class="chip active" data-cleargruppe>${esc(state.gruppe)} ✕</button>` : "";
   renderFilters();
+  if (gm) {
+    const trendG = (a, zus = "") => a === null || a === undefined ? "" : `<span class="${a > 0 ? "up" : a < 0 ? "down" : ""}">${a > 0 ? "▲" : a < 0 ? "▼" : "="} ${pct(a)}${zus}</span>`;
+    $("produktListe").innerHTML = (daten.offen ? `<p class="note">${daten.offen} Produkte werden gerade noch Gruppen zugeordnet …</p>` : "") +
+      (rows.length ? rows.map((g) => `<div class="row" data-pgruppe="${esc(g.name)}">
+        <span class="name">${esc(g.name)}</span><span class="val">${eur(g.summe)}</span>
+        <span class="sub">${esc(g.warengruppe || "")} · ${g.produkte} ${g.produkte === 1 ? "Produkt" : "Produkte"} · ${g.kaeufe}× gekauft</span>
+        <span class="sub2">${trendG(g.aenderung_12m, " in 12 Mon.")}</span></div>`).join("")
+        : `<div class="empty">Keine Produktgruppen gefunden.</div>`);
+    if (daten.offen) setTimeout(() => { if (state.tab === "produkte" && state.pansicht === "gruppen" && $("sheet").hidden) renderProdukte(); }, 8000);
+    return;
+  }
   $("produktListe").innerHTML = rows.length ? rows.map((p) => {
     const a = p.preis_aenderung;
     const trend = a === null || a === undefined ? "" : `<span class="${a > 0 ? "up" : a < 0 ? "down" : ""}">${a > 0 ? "▲" : a < 0 ? "▼" : "="} ${pct(a)}</span>`;
@@ -352,7 +369,10 @@ async function openProdukt(key) {
   const zname = state.zeitraumVonBis ? `${datum(z.von)} – ${datum(z.bis)}` : (ZEITRAEUME.find((x) => x[0] === state.zeitraum) || ["", "Zeitraum"])[1];
   openSheet(`<h2>${esc(p.info.name)}</h2>
     <div class="meta"><button class="pill" data-gruppe-edit="${esc(key)}" data-name="${esc(p.info.name)}" data-current="${esc(p.info.warengruppe)}">${esc(p.info.warengruppe)}</button>
-</div>
+    ${p.info.produktgruppe ? `<button class="pill pg" data-pgruppe="${esc(p.info.produktgruppe)}">Produktgruppe: ${esc(p.info.produktgruppe)} ›</button>` : ""}</div>
+    <details class="pg-edit"><summary>Produktgruppe ändern</summary>
+      <div class="pg-zeile"><input id="pgInput" list="pgListe" value="${esc(p.info.produktgruppe || "")}" placeholder="z. B. Milch"><button class="btn primary" data-pgspeichern="${esc(key)}" data-name="${esc(p.info.name)}">Speichern</button></div>
+      <datalist id="pgListe"></datalist><p class="note">Leer lassen = keine Produktgruppe.</p></details>
     <div class="kpis two">
       <div class="kpi"><span>${esc(zname)}</span><b>${eur(z.summe)}</b><small>${z.kaeufe}× gekauft${stueck(z)}${schnitt(z)}</small></div>
       <div class="kpi"><span>Seit ${g.seit ? datum(g.seit) : "–"}</span><b>${eur(g.summe)}</b><small>${g.kaeufe}× gekauft${stueck(g)}${schnitt(g)}</small></div>
@@ -361,6 +381,35 @@ async function openProdukt(key) {
     <div class="card"><h2>Käufe</h2><p class="note" style="margin:-4px 0 8px">Blass: außerhalb des gewählten Zeitraums. Tippe auf einen Kauf: Der Original-Beleg öffnet sich, der Artikel ist gelb markiert.</p><table><tr><th>Datum</th><th class="n">Menge</th><th class="n">Je ${je}</th><th class="n">Gesamt</th></tr>
     ${k.slice().reverse().map((x) => `<tr class="klickbar${x.im_zeitraum ? "" : " alt"}" data-beleg="${x.bon_id}" data-pos="${x.pos_id}" data-titel="${esc(x.laden)} · ${datum(x.datum)}" title="Original-Beleg anzeigen"><td>${datum(x.datum)} <span class="beleg-icon">🧾</span><br><small class="note" style="margin:0">${esc(x.laden)}</small></td><td class="n">${x.menge.toLocaleString("de-DE")} ${x.einheit === "stk" ? "Stk" : esc(x.einheit)}</td><td class="n"><b>${eur(x.einzelpreis ?? (x.menge ? x.preis / x.menge : x.preis))}</b></td><td class="n note">${eur(x.preis)}</td></tr>`).join("")}</table></div>`);
   if (pts.length > 1) lineChart($("preisChart"), pts);
+  const det = document.querySelector(".pg-edit");
+  if (det) det.addEventListener("toggle", async () => {
+    if (!det.open || $("pgListe").options.length) return;
+    const alle = (await get("produktgruppen?zeitraum=alles&sort=name")).gruppen.map((x) => x.name);
+    $("pgListe").innerHTML = alle.map((n) => `<option value="${esc(n)}">`).join("");
+  });
+}
+
+async function openProduktgruppe(name) {
+  const g = await get(`produktgruppe?${params({ name })}`);
+  const trend = (a) => a === null || a === undefined ? "–" : `<span class="${a > 0 ? "up" : a < 0 ? "down" : ""}">${a > 0 ? "▲" : a < 0 ? "▼" : "="} ${pct(a)}</span>`;
+  const pts = g.index.map((x) => ({ d: x.d, v: x.v, label: new Date(x.d).toLocaleDateString("de-DE", { month: "long", year: "numeric" }), extra: x.n ? `${x.n} Preisvergleich${x.n === 1 ? "" : "e"}` : "" }));
+  const einheit = (x) => x.einheit === "kg" ? "kg" : x.einheit === "l" ? "l" : "Stk";
+  openSheet(`<h2>${esc(g.name)}</h2>
+    <p class="meta">Produktgruppe · ${g.produkte.length} ${g.produkte.length === 1 ? "Produkt" : "Produkte"}</p>
+    <div class="kpis two">
+      <div class="kpi"><span>Preis in 12 Monaten</span><b>${trend(g.aenderung_12m)}</b><small>Seit Beginn: ${trend(g.aenderung)}</small></div>
+      <div class="kpi"><span>Ausgaben gesamt</span><b>${eur(g.summe)}</b><small>Im Zeitraum: ${eur(g.summe_zeitraum)}</small></div>
+    </div>
+    <div class="card"><h2>Preisentwicklung</h2>${pts.length > 1 ? `<div id="pgChart"></div><p class="note">Index, 100 = erster Monat. Jeder Kauf wird mit dem letzten Preis desselben Produkts verglichen, so stören verschiedene Marken und Packungsgrößen nicht.</p>` : `<p class="note">Noch zu wenige Käufe für einen Verlauf.</p>`}</div>
+    <div class="card"><h2>Produkte</h2><div class="rows">${g.produkte.map((x) => `<div class="row" data-key="${esc(x.key)}">
+      <span class="name">${esc(x.name)}</span><span class="val">${eur(x.summe)}</span>
+      <span class="sub">${x.kaeufe}× gekauft · zuletzt ${datum(x.zuletzt)}</span>
+      <span class="sub2">${x.preis_aktuell ? `${eur(x.preis_aktuell)}<small class="note" style="margin:0">/${einheit(x)}</small>` : ""}</span></div>`).join("")}</div></div>`);
+  if (pts.length > 1) lineChart($("pgChart"), pts, (v) => Math.round(v).toLocaleString("de-DE"));
+}
+async function pgSpeichern(key, name) {
+  await post("produkt", { key, name, produktgruppe: $("pgInput").value.trim() });
+  openProdukt(key);
 }
 
 async function openBon(id) {
@@ -431,6 +480,12 @@ document.addEventListener("click", (e) => {
   if (z) { state.zeitraum = z.dataset.z; state.zeitraumVonBis = null; render(); return; }
   const r = e.target.closest("[data-r]");
   if (r) { state.raster = r.dataset.r; state.auswahl = null; render(); return; }
+  const pa = e.target.closest("[data-pansicht]");
+  if (pa) { state.pansicht = pa.dataset.pansicht; try { localStorage.setItem("kb_pansicht", state.pansicht); } catch (err) { /* egal */ } renderProdukte(); return; }
+  const pgs = e.target.closest("[data-pgspeichern]");
+  if (pgs) { pgSpeichern(pgs.dataset.pgspeichern, pgs.dataset.name); return; }
+  const pgr = e.target.closest("[data-pgruppe]");
+  if (pgr) { openProduktgruppe(pgr.dataset.pgruppe); return; }
   const eb = e.target.closest("[data-ebene]");
   if (eb) { state.ebene = eb.dataset.ebene; try { localStorage.setItem("kb_ebene", state.ebene); } catch (err) { /* egal */ } render(); return; }
   const ob = e.target.closest("[data-ober]");
@@ -781,7 +836,7 @@ function haParams() {
 }
 function haKiosk() {
   const q = haParams();
-  const an = q.get("kiosk") === "1" || q.has("zurueck") || q.get("foto") === "1" || q.get("eingang") === "1";
+  const an = q.get("kiosk") === "1" || q.has("zurueck") || q.get("foto") === "1" || q.get("eingang") === "1" || q.has("bon");
   if (an && window.parent !== window) {
     window.parent.postMessage({ type: "home-assistant/subscribe-properties", kioskMode: true }, "*");
   }
@@ -805,5 +860,10 @@ haKiosk();
 
 setupBack();
 if (haParams().get("eingang") === "1") state.tab = "eingang";
-(async () => { await loadStatus(); render(); setupFotoLink(); })();
+if (["uebersicht", "gruppen", "produkte", "bons", "eingang"].includes(haParams().get("tab"))) state.tab = haParams().get("tab");
+(async () => {
+  await loadStatus(); render(); setupFotoLink();
+  const bon = haParams().get("bon");
+  if (bon && /^\d+$/.test(bon)) openBon(Number(bon));
+})();
 setInterval(() => { if (document.visibilityState === "visible") loadStatus(); }, 30000);
