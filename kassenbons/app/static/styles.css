@@ -245,3 +245,11 @@ tr.alt td { opacity: .5; }
 .kategorie-kopf .p { margin-left: 6px; font-weight: 400; color: var(--muted); font-size: 12.5px; }
 .kategorie .hbars { padding-left: 10px; border-left: 2px solid var(--grid); }
 .picker-kat { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 4px; }
+
+/* --- Produktgruppen --- */
+.chips.pansicht { margin: 0 0 10px; }
+.pill.pg { cursor: pointer; margin-left: 6px; }
+.pg-edit { margin: 4px 0 12px; font-size: 14px; }
+.pg-edit summary { cursor: pointer; color: var(--muted); }
+.pg-zeile { display: flex; gap: 8px; margin-top: 8px; }
+.pg-zeile input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }

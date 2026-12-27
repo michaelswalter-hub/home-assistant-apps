@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- Produktgruppen über Marken und Läden hinweg (z. B. „Milch“, „Bananen“, „Kaffee“): die KI ordnet alle Produkte zu, auch rückwirkend und künftig nach jedem Abgleich
+- Reiter „Produkte“: Umschalter Produkte / Produktgruppen mit Preisänderung der letzten 12 Monate
+- Produktgruppe: Preisindex (verkettet, 100 = erster Monat) – unabhängig von Marke und Packungsgröße –, Ausgaben und alle Produkte der Gruppe
+- Produktgruppe eines Produkts lässt sich ändern (wird nicht mehr überschrieben)
+- Links mit `?tab=…` und `?bon=<id>` öffnen einen Reiter bzw. einen Bon direkt
+
 ## 0.7.1
 
 - Produkte unter „Sonstiges“ werden einmalig von der KI in die neuen Warengruppen einsortiert (z. B. Bleifrei 95 → Kraftstoff); selbst zugeordnete Produkte bleiben unverändert
