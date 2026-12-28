@@ -327,7 +327,8 @@ class FotoBons:
             summe = None
         uhrzeit = str(bon.get("uhrzeit") or "")[:5] or None
         sauber = {"laden": laden, "filiale": (str(bon.get("filiale") or "").strip()[:80] or None), "datum": datum,
-                  "uhrzeit": uhrzeit, "summe": summe, "positionen": positionen}
+                  "uhrzeit": uhrzeit, "summe": summe, "positionen": positionen,
+                  "ort": bon.get("ort"), "land": bon.get("land"), "lat": bon.get("lat"), "lon": bon.get("lon")}
 
         bilder = [f.read_bytes() for f in sorted(d.glob("[0-9]*.jpg"), key=lambda f: int(f.stem))]
         beleg = {"message_id": f"foto:{entwurf}", "_laden": laden, "date": datum}

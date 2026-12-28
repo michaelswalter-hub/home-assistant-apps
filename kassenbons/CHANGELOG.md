@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Ort, Land und ungefähre Koordinaten für jeden Bon: die KI liest sie von neuen Bons, für alle bisherigen werden sie einmalig aus der Adresse ergänzt
+- Reisen: Bons mehr als 60 km von zu Hause werden automatisch zu Reisen zusammengefasst (bis 3 Tage Lücke); Name änderbar, z. B. auf den Urlaubsort
+- Reiter „Bons“: Suche über alle Zeiträume nach Laden, Adresse, Ort, Land, Reisename, Artikel und Produktgruppe (z. B. „Pizza Italien“, „Ziano“); gefundene Artikel werden angezeigt
+- Reise-Ansicht: Zeitraum, Summe, Ausgaben je Ort und je Kategorie, alle Belege; Länderflaggen an den Bons
+
 ## 0.8.1
 
 - Dunkler Stil wie das Michael-Dashboard (immer dunkel, gleiche Hintergrundfarben)

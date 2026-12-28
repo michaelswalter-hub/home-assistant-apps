@@ -6,7 +6,7 @@ let gespeicherteEbene = "ober";
 try { gespeicherteEbene = localStorage.getItem("kb_ebene") || "ober"; } catch (e) { /* egal */ }
 let gespeichertePansicht = "produkte";
 try { gespeichertePansicht = localStorage.getItem("kb_pansicht") || "produkte"; } catch (e) { /* egal */ }
-const state = { pansicht: gespeichertePansicht, ebene: gespeicherteEbene, ober: "", auswahl: null, tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
+const state = { bonQ: "", reise: "", pansicht: gespeichertePansicht, ebene: gespeicherteEbene, ober: "", auswahl: null, tab: "uebersicht", zeitraum: "monat", raster: "monat", laden: "", sort: "summe", q: "", gruppe: "", status: null };
 const ZEITRAEUME = [["monat", "Dieser Monat"], ["vormonat", "Letzter Monat"], ["3monate", "3 Monate"], ["jahr", "12 Monate"], ["alles", "Alles"]];
 
 function esc(t) {
@@ -326,15 +326,62 @@ async function renderProdukte() {
   }).join("") : `<div class="empty">Keine Produkte gefunden.</div>`;
 }
 
+const FLAGGEN = { Deutschland: "", Italien: "🇮🇹", Österreich: "🇦🇹", Schweiz: "🇨🇭", Frankreich: "🇫🇷", Spanien: "🇪🇸",
+  Niederlande: "🇳🇱", Belgien: "🇧🇪", Dänemark: "🇩🇰", Polen: "🇵🇱", Tschechien: "🇨🇿", Kroatien: "🇭🇷", Griechenland: "🇬🇷",
+  Portugal: "🇵🇹", Luxemburg: "🇱🇺", Slowenien: "🇸🇮", Ungarn: "🇭🇺", Schweden: "🇸🇪", Norwegen: "🇳🇴", "Vereinigtes Königreich": "🇬🇧" };
+const flagge = (land) => (land && FLAGGEN[land] !== undefined ? FLAGGEN[land] : land ? "🌍" : "");
+let bonSucheTimer = null;
+function zeitspanne(von, bis) {
+  const v = new Date(von + "T12:00"), b = new Date(bis + "T12:00");
+  const f = (d, mitJahr) => d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", ...(mitJahr ? { year: "2-digit" } : {}) });
+  return von === bis ? f(v, true) : `${f(v, false)} – ${f(b, true)}`;
+}
+function bonZeile(b) {
+  const ort = b.ort ? ` · ${esc(b.ort)}` : b.filiale ? ` · ${esc(b.filiale)}` : "";
+  const treffer = (b.treffer || []).map((t) => `${esc(t.produkt)} ${eur(t.preis)}`).join(" · ");
+  return `<div class="row" data-bon="${b.id}">
+    <span class="name">${flagge(b.land)} ${esc(b.laden)}${ort}</span><span class="val">${eur(b.summe)}</span>
+    <span class="sub">${datum(b.datum)}${b.uhrzeit ? ", " + esc(b.uhrzeit) : ""} · ${b.artikel} Artikel${b.reise && !state.reise ? ` · ✈ ${esc(b.reise)}` : ""}</span>
+    <span class="sub2">${b.pruefen ? `<span class="warn" title="Summe der Positionen weicht ab">⚠ prüfen</span>` : ""}</span>
+    ${treffer ? `<span class="treffer">${treffer}</span>` : ""}</div>`;
+}
 async function renderBons() {
-  const rows = await get(`bons?${params()}`);
+  const view = $("view");
+  if (!view.querySelector("#bonSuche")) {
+    view.innerHTML = `<label class="search"><span>⌕</span><input id="bonSuche" type="search" placeholder="Suchen: Ort, Laden, Artikel …"></label>
+      <div id="reiseKopf"></div><div id="bonListe"></div>`;
+    $("bonSuche").value = state.bonQ || "";
+    $("bonSuche").addEventListener("input", (e) => {
+      clearTimeout(bonSucheTimer);
+      bonSucheTimer = setTimeout(() => { state.bonQ = e.target.value.trim(); renderBons(); }, 300);
+    });
+  }
+  const q = state.bonQ || "";
+  const filter = state.reise ? `reise=${state.reise}` : params();
+  const [rows, reisen, reise] = await Promise.all([
+    get(`bons?${filter}${q ? "&q=" + encodeURIComponent(q) : ""}`),
+    !state.reise && !q ? get("reisen").catch(() => []) : Promise.resolve([]),
+    state.reise ? get(`reisen/${state.reise}`).catch(() => null) : Promise.resolve(null),
+  ]);
+  document.querySelector(".filters").hidden = !!(state.reise || q);
   const sum = rows.reduce((a, b) => a + (b.summe || 0), 0);
-  $("view").innerHTML = `<div class="card-head" style="margin:0 2px 8px"><span class="note" style="margin:0">${rows.length} Einkäufe</span><b>${eur(sum)}</b></div>
-    <div class="rows">${rows.length ? rows.map((b) => `<div class="row" data-bon="${b.id}">
-      <span class="name">${esc(b.laden)}${b.filiale ? ` · ${esc(b.filiale)}` : ""}</span><span class="val">${eur(b.summe)}</span>
-      <span class="sub">${datum(b.datum)}${b.uhrzeit ? ", " + esc(b.uhrzeit) : ""} · ${b.artikel} Artikel</span>
-      <span class="sub2">${b.pruefen ? `<span class="warn" title="Summe der Positionen weicht ab">⚠ prüfen</span>` : ""}</span></div>`).join("")
-      : `<div class="empty">Keine Bons in diesem Zeitraum.</div>`}</div>`;
+  if (reise) {
+    $("reiseKopf").innerHTML = `<div class="card reise-kopf">
+      <div class="card-head"><h2>✈ ${esc(reise.name)}</h2><button class="btn" data-reiseweg>✕</button></div>
+      <p class="meta">${zeitspanne(reise.von, reise.bis)} · ${rows.length} Belege · <b>${eur(reise.summe)}</b></p>
+      <div class="reise-teile"><div><h3>Orte</h3>${reise.orte.map((o) => `<div class="mini"><span>${flagge(o.land)} ${esc(o.ort)}</span><b>${eur(o.summe)}</b></div>`).join("")}</div>
+      <div><h3>Wofür</h3>${reise.kategorien.map((k) => `<div class="mini"><span>${esc(k.gruppe)}</span><b>${eur(k.summe)}</b></div>`).join("")}</div></div>
+      <details class="pg-edit"><summary>Reise umbenennen (z. B. Urlaubsort)</summary>
+        <div class="pg-zeile"><input id="reiseName" value="${esc(reise.name)}"><button class="btn primary" data-reisename="${reise.id}">Speichern</button></div>
+        <p class="note">Der Name wird bei der Suche mitgefunden – z. B. „Ziano“ findet dann alle Belege dieser Reise.</p></details></div>`;
+  } else if (reisen.length) {
+    $("reiseKopf").innerHTML = `<div class="reisen-leiste">${reisen.map((r) => `<button class="reise-karte" data-reise="${r.id}">
+      <span>✈ ${esc(r.name)} ${r.laender.map(flagge).join("")}</span><small>${zeitspanne(r.von, r.bis)} · ${eur(r.summe)}</small></button>`).join("")}</div>`;
+  } else {
+    $("reiseKopf").innerHTML = "";
+  }
+  $("bonListe").innerHTML = `<div class="card-head" style="margin:4px 2px 8px"><span class="note" style="margin:0">${q ? `${rows.length} Treffer für „${esc(q)}“ (alle Zeiträume)` : `${rows.length} Einkäufe`}</span><b>${eur(sum)}</b></div>
+    <div class="rows">${rows.length ? rows.map(bonZeile).join("") : `<div class="empty">${q ? "Nichts gefunden." : "Keine Bons in diesem Zeitraum."}</div>`}</div>`;
 }
 
 async function render() {
@@ -480,6 +527,11 @@ document.addEventListener("click", (e) => {
   if (z) { state.zeitraum = z.dataset.z; state.zeitraumVonBis = null; render(); return; }
   const r = e.target.closest("[data-r]");
   if (r) { state.raster = r.dataset.r; state.auswahl = null; render(); return; }
+  const rk = e.target.closest("[data-reise]");
+  if (rk) { state.reise = rk.dataset.reise; renderBons(); window.scrollTo(0, 0); return; }
+  if (e.target.closest("[data-reiseweg]")) { state.reise = ""; renderBons(); return; }
+  const rn = e.target.closest("[data-reisename]");
+  if (rn) { post(`reisen/${rn.dataset.reisename}`, { name: $("reiseName").value }).then(renderBons).catch((err) => alert(err.message)); return; }
   const pa = e.target.closest("[data-pansicht]");
   if (pa) { state.pansicht = pa.dataset.pansicht; try { localStorage.setItem("kb_pansicht", state.pansicht); } catch (err) { /* egal */ } renderProdukte(); return; }
   const pgs = e.target.closest("[data-pgspeichern]");

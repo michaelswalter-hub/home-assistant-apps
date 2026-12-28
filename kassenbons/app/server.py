@@ -13,7 +13,7 @@ from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from pypdf import PdfReader
 from waitress import serve
 
-from erfassen import Erfasser, produkt_key
+from erfassen import Erfasser, ort_felder, produkt_key
 from foto import LAEDEN, FotoBons
 from markierung import fehlende_doppelte, finden, zeilen
 from store import KATEGORIEN, WARENGRUPPEN, Store
@@ -155,7 +155,10 @@ def produktgruppen_zuordnen() -> int:
 
 
 def produktgruppen_im_hintergrund():
-    threading.Thread(target=lambda: _sicher(produktgruppen_zuordnen), daemon=True).start()
+    def los():
+        _sicher(produktgruppen_zuordnen)
+        orte_und_reisen()
+    threading.Thread(target=los, daemon=True).start()
 
 
 def _sicher(fn):
@@ -287,6 +290,126 @@ def produktgruppe():
                     "zeitraum": {"von": von, "bis": bis},
                     "alle": [r["produktgruppe"] for r in store.q(
                         "SELECT DISTINCT produktgruppe FROM produkte WHERE produktgruppe<>'' ORDER BY produktgruppe")]})
+
+
+ORT_LOCK = threading.Lock()
+HEIM_KM = 60       # weiter weg als das gilt als unterwegs
+REISE_LUECKE = 3   # Tage ohne Bon, die eine Reise noch zusammenhalten
+
+
+def orte_nachtragen() -> int:
+    """Bons ohne Ort: Ort, Land und Koordinaten aus Laden und Adresse bestimmen lassen (je Adresse einmal)."""
+    if not erfasser.api_key or not ORT_LOCK.acquire(blocking=False):
+        return 0
+    try:
+        n = 0
+        for _ in range(20):
+            rows = store.q("""SELECT laden, COALESCE(filiale,'') filiale FROM bons WHERE ort IS NULL
+                              GROUP BY laden, COALESCE(filiale,'') LIMIT 60""")
+            if not rows:
+                break
+            res = erfasser.orte([f"{r['laden']} | {r['filiale'] or '-'}" for r in rows])
+            with store.tx() as c:
+                for i, r in enumerate(rows):
+                    ort, land, lat, lon = ort_felder(res.get(i) or {})
+                    c.execute("UPDATE bons SET ort=?, land=?, lat=?, lon=? WHERE ort IS NULL AND laden=? AND COALESCE(filiale,'')=?",
+                              (ort or "", land, lat, lon, r["laden"], r["filiale"]))
+                    n += 1
+        if n:
+            logging.info("Orte nachgetragen: %d Adressen", n)
+        return n
+    finally:
+        ORT_LOCK.release()
+
+
+def _km(a, b) -> float:
+    from math import asin, cos, radians, sin, sqrt
+    la1, lo1, la2, lo2 = map(radians, (a[0], a[1], b[0], b[1]))
+    h = sin((la2 - la1) / 2) ** 2 + cos(la1) * cos(la2) * sin((lo2 - lo1) / 2) ** 2
+    return 6371 * 2 * asin(sqrt(h))
+
+
+def reisen_erkennen() -> int:
+    """Bons weit weg von zu Hause (Ort mit den meisten Bons) zu Reisen zusammenfassen."""
+    rows = store.q("SELECT id, datum, ort, lat, lon FROM bons WHERE lat IS NOT NULL AND lon IS NOT NULL ORDER BY datum, id")
+    if not rows:
+        return 0
+    zaehl: dict = {}
+    for r in rows:
+        k = (round(r["lat"], 1), round(r["lon"], 1))
+        zaehl[k] = zaehl.get(k, 0) + 1
+    heim = max(zaehl, key=zaehl.get)
+    weg = [r for r in rows if _km(heim, (r["lat"], r["lon"])) > HEIM_KM]
+    teile: list[list] = []
+    for r in weg:
+        if teile and (date.fromisoformat(r["datum"]) - date.fromisoformat(teile[-1][-1]["datum"])).days <= REISE_LUECKE:
+            teile[-1].append(r)
+        else:
+            teile.append([r])
+    alte = store.q("SELECT * FROM reisen")
+    benutzt = set()
+    with store.tx() as c:
+        c.execute("UPDATE bons SET reise_id=NULL")
+        for t in teile:
+            von, bis = t[0]["datum"], t[-1]["datum"]
+            orte_ = {}
+            for r in t:
+                if r["ort"]:
+                    orte_[r["ort"]] = orte_.get(r["ort"], 0) + 1
+            name = max(orte_, key=orte_.get) if orte_ else "Reise"
+            alt = next((a for a in alte if a["id"] not in benutzt and a["von"] <= bis and a["bis"] >= von), None)
+            if alt:
+                rid = alt["id"]
+                c.execute("UPDATE reisen SET von=?, bis=?, name=CASE WHEN name_von_dir=1 THEN name ELSE ? END WHERE id=?",
+                          (von, bis, name, rid))
+            else:
+                rid = c.execute("INSERT INTO reisen(von,bis,name) VALUES(?,?,?)", (von, bis, name)).lastrowid
+            benutzt.add(rid)
+            c.executemany("UPDATE bons SET reise_id=? WHERE id=?", [(rid, r["id"]) for r in t])
+        for a in alte:
+            if a["id"] not in benutzt:
+                c.execute("DELETE FROM reisen WHERE id=?", (a["id"],))
+    return len(teile)
+
+
+def orte_und_reisen():
+    _sicher(orte_nachtragen)
+    _sicher(reisen_erkennen)
+
+
+@app.get("/api/reisen")
+def reisen_liste():
+    rows = store.q("""SELECT r.id, r.name, r.von, r.bis, r.name_von_dir, COUNT(b.id) bons, SUM(b.summe) summe,
+                      GROUP_CONCAT(DISTINCT b.land) laender
+                      FROM reisen r JOIN bons b ON b.reise_id=r.id GROUP BY r.id ORDER BY r.von DESC""")
+    for r in rows:
+        r["summe"] = round(r["summe"] or 0, 2)
+        r["laender"] = [x for x in (r["laender"] or "").split(",") if x]
+    return jsonify(rows)
+
+
+@app.get("/api/reisen/<int:rid>")
+def reise(rid):
+    r = store.one("SELECT * FROM reisen WHERE id=?", (rid,))
+    if not r:
+        return jsonify({"error": "Reise nicht gefunden"}), 404
+    orte_ = store.q("""SELECT COALESCE(NULLIF(ort,''),'?') ort, land, COUNT(*) bons, SUM(summe) summe FROM bons
+                       WHERE reise_id=? GROUP BY ort, land ORDER BY summe DESC""", (rid,))
+    kat = store.q("""SELECT ober(COALESCE(pr.warengruppe,'Sonstiges')) gruppe, SUM(p.preis) summe FROM positionen p
+                     JOIN bons b ON b.id=p.bon_id LEFT JOIN produkte pr ON pr.key=p.produkt_key
+                     WHERE b.reise_id=? AND p.art='artikel' GROUP BY gruppe ORDER BY summe DESC""", (rid,))
+    return jsonify({**r, "orte": orte_, "kategorien": kat,
+                    "summe": round(sum(o["summe"] or 0 for o in orte_), 2)})
+
+
+@app.post("/api/reisen/<int:rid>")
+def reise_umbenennen(rid):
+    name = str((request.get_json(silent=True) or {}).get("name") or "").strip()[:60]
+    if not name:
+        return jsonify({"error": "Bitte einen Namen angeben"}), 400
+    with store.tx() as c:
+        c.execute("UPDATE reisen SET name=?, name_von_dir=1 WHERE id=?", (name, rid))
+    return jsonify({"ok": True})
 
 
 def doppelte_ergaenzen():
@@ -538,9 +661,29 @@ def produkt_aendern():
 def bons():
     von, bis = zeitraum()
     lf, lp = laden_filter()
-    rows = store.q(f"""SELECT b.*, (SELECT COUNT(*) FROM positionen p WHERE p.bon_id=b.id AND p.art='artikel') artikel
-                       FROM bons b WHERE b.datum>=? AND b.datum<=? {lf} ORDER BY b.datum DESC, b.uhrzeit DESC""",
-                   (von, bis, *lp))
+    where, params = f"b.datum>=? AND b.datum<=? {lf}", [von, bis, *lp]
+    if request.args.get("reise"):
+        where, params = "b.reise_id=?", [int(request.args["reise"])]
+    woerter = [w for w in (request.args.get("q") or "").split() if w][:6]
+    if woerter:
+        # Suche über alle Zeit: jedes Wort muss irgendwo passen – Laden, Adresse, Ort, Land, Reise, Artikel, Produktgruppe
+        where, params = ("1=1" if not request.args.get("reise") else where), (params if request.args.get("reise") else [])
+        for w in woerter:
+            like = f"%{w}%"
+            where += """ AND (b.laden LIKE ? OR b.filiale LIKE ? OR b.ort LIKE ? OR b.land LIKE ?
+                         OR EXISTS (SELECT 1 FROM reisen r WHERE r.id=b.reise_id AND r.name LIKE ?)
+                         OR EXISTS (SELECT 1 FROM positionen p LEFT JOIN produkte pr ON pr.key=p.produkt_key
+                                    WHERE p.bon_id=b.id AND (p.produkt LIKE ? OR p.name LIKE ? OR pr.produktgruppe LIKE ?)))"""
+            params += [like] * 8
+    rows = store.q(f"""SELECT b.*, (SELECT COUNT(*) FROM positionen p WHERE p.bon_id=b.id AND p.art='artikel') artikel,
+                       (SELECT name FROM reisen r WHERE r.id=b.reise_id) reise
+                       FROM bons b WHERE {where} ORDER BY b.datum DESC, b.uhrzeit DESC LIMIT 500""", tuple(params))
+    if woerter:
+        for b in rows:
+            b["treffer"] = [dict(x) for x in store.q(
+                f"""SELECT p.produkt, p.preis FROM positionen p LEFT JOIN produkte pr ON pr.key=p.produkt_key
+                    WHERE p.bon_id=? AND ({" OR ".join(["p.produkt LIKE ? OR p.name LIKE ? OR pr.produktgruppe LIKE ?"] * len(woerter))})
+                    LIMIT 5""", (b["id"], *[f"%{w}%" for w in woerter for _ in range(3)]))]
     return jsonify(rows)
 
 
@@ -705,6 +848,7 @@ if __name__ == "__main__":
         except Exception:
             logging.exception("Einsortieren fehlgeschlagen")
         _sicher(produktgruppen_zuordnen)
+        orte_und_reisen()
         sensor.wake.set()
     erfasser.nach_lauf = nach_lauf
     SENSOR_WECKEN.append(sensor.wake.set)
