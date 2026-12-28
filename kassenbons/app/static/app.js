@@ -311,7 +311,7 @@ async function renderProdukte() {
       (rows.length ? rows.map((g) => `<div class="row" data-pgruppe="${esc(g.name)}">
         <span class="name">${esc(g.name)}</span><span class="val">${eur(g.summe)}</span>
         <span class="sub">${esc(g.warengruppe || "")} · ${g.produkte} ${g.produkte === 1 ? "Produkt" : "Produkte"} · ${g.kaeufe}× gekauft</span>
-        <span class="sub2">${trendG(g.aenderung_12m, " in 12 Mon.")}</span></div>`).join("")
+        <span class="sub2">${g.aenderung_12m !== null && g.aenderung_12m !== undefined ? trendG(g.aenderung_12m, " in 12 Mon.") : trendG(g.aenderung, " gesamt")}</span></div>`).join("")
         : `<div class="empty">Keine Produktgruppen gefunden.</div>`);
     if (daten.offen) setTimeout(() => { if (state.tab === "produkte" && state.pansicht === "gruppen" && $("sheet").hidden) renderProdukte(); }, 8000);
     return;
@@ -392,7 +392,7 @@ async function openProdukt(key) {
 async function openProduktgruppe(name) {
   const g = await get(`produktgruppe?${params({ name })}`);
   const trend = (a) => a === null || a === undefined ? "–" : `<span class="${a > 0 ? "up" : a < 0 ? "down" : ""}">${a > 0 ? "▲" : a < 0 ? "▼" : "="} ${pct(a)}</span>`;
-  const pts = g.index.map((x) => ({ d: x.d, v: x.v, label: new Date(x.d).toLocaleDateString("de-DE", { month: "long", year: "numeric" }), extra: x.n ? `${x.n} Preisvergleich${x.n === 1 ? "" : "e"}` : "" }));
+  const pts = g.index.map((x) => ({ d: x.d, v: x.v, label: new Date(x.d).toLocaleDateString("de-DE", { month: "long", year: "numeric" }), extra: `${x.n} Kauf${x.n === 1 ? "" : "e"}` }));
   const einheit = (x) => x.einheit === "kg" ? "kg" : x.einheit === "l" ? "l" : "Stk";
   openSheet(`<h2>${esc(g.name)}</h2>
     <p class="meta">Produktgruppe · ${g.produkte.length} ${g.produkte.length === 1 ? "Produkt" : "Produkte"}</p>
@@ -400,7 +400,7 @@ async function openProduktgruppe(name) {
       <div class="kpi"><span>Preis in 12 Monaten</span><b>${trend(g.aenderung_12m)}</b><small>Seit Beginn: ${trend(g.aenderung)}</small></div>
       <div class="kpi"><span>Ausgaben gesamt</span><b>${eur(g.summe)}</b><small>Im Zeitraum: ${eur(g.summe_zeitraum)}</small></div>
     </div>
-    <div class="card"><h2>Preisentwicklung</h2>${pts.length > 1 ? `<div id="pgChart"></div><p class="note">Index, 100 = erster Monat. Jeder Kauf wird mit dem letzten Preis desselben Produkts verglichen, so stören verschiedene Marken und Packungsgrößen nicht.</p>` : `<p class="note">Noch zu wenige Käufe für einen Verlauf.</p>`}</div>
+    <div class="card"><h2>Preisentwicklung</h2>${pts.length > 1 ? `<div id="pgChart"></div><p class="note">Preisniveau je Monat, 100 = üblicher Preis. Jeder Kauf wird mit dem üblichen Preis desselben Produkts verglichen, so stören verschiedene Marken und Packungsgrößen nicht. „In 12 Monaten“ vergleicht die letzten 4 Monate mit denselben Monaten ein Jahr davor.</p>` : `<p class="note">Noch zu wenige Käufe für einen Verlauf.</p>`}</div>
     <div class="card"><h2>Produkte</h2><div class="rows">${g.produkte.map((x) => `<div class="row" data-key="${esc(x.key)}">
       <span class="name">${esc(x.name)}</span><span class="val">${eur(x.summe)}</span>
       <span class="sub">${x.kaeufe}× gekauft · zuletzt ${datum(x.zuletzt)}</span>
