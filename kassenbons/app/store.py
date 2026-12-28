@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS bons (
     pdf_name TEXT, erfasst TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_bons_datum ON bons(datum);
+CREATE TABLE IF NOT EXISTS reisen (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    von TEXT, bis TEXT, name TEXT, name_von_dir INTEGER DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS positionen (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     bon_id INTEGER, name TEXT, produkt TEXT, produkt_key TEXT,
@@ -67,7 +71,8 @@ class Store:
         self._c.execute("PRAGMA journal_mode=WAL")
         self._c.executescript(SCHEMA)
         cols = {r[1] for r in self._c.execute("PRAGMA table_info(bons)")}
-        for col, typ in (("beleg_account", "TEXT"), ("beleg_folder", "TEXT"), ("beleg_uid", "INTEGER")):
+        for col, typ in (("beleg_account", "TEXT"), ("beleg_folder", "TEXT"), ("beleg_uid", "INTEGER"),
+                         ("ort", "TEXT"), ("land", "TEXT"), ("lat", "REAL"), ("lon", "REAL"), ("reise_id", "INTEGER")):
             if col not in cols:
                 self._c.execute(f"ALTER TABLE bons ADD COLUMN {col} {typ}")
         cols = {r[1] for r in self._c.execute("PRAGMA table_info(produkte)")}

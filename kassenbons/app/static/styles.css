@@ -236,3 +236,15 @@ tr.alt td { opacity: .5; }
 .pg-edit summary { cursor: pointer; color: var(--muted); }
 .pg-zeile { display: flex; gap: 8px; margin-top: 8px; }
 .pg-zeile input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }
+
+/* --- Reisen & Suche --- */
+.reisen-leiste { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; }
+.reise-karte { flex: none; display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 10px 14px; border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); cursor: pointer; }
+.reise-karte span { font-weight: 700; font-size: 14.5px; white-space: nowrap; }
+.reise-karte small { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.reise-kopf h3 { font-size: 13px; color: var(--muted); margin: 8px 0 4px; font-weight: 600; }
+.reise-teile { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.mini { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; padding: 3px 0; }
+.mini span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .treffer { grid-column: 1 / -1; font-size: 12.5px; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
