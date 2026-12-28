@@ -2,6 +2,7 @@
 
 ## 0.8.1
 
+- Dunkler Stil wie das Michael-Dashboard (immer dunkel, gleiche Hintergrundfarben)
 - Preisentwicklung der Produktgruppen robust gerechnet: Preisniveau je Monat gegenüber dem üblichen Preis jedes Produkts (Median), Ausreißer durch andere Packungen unter gleichem Namen werden ignoriert, keine Verkettung mehr (vorher unplausible Werte wie −86 % oder +790 %)
 - „In 12 Monaten“ vergleicht die letzten 4 Monate mit denselben Monaten ein Jahr davor; ohne genug Daten wird die Änderung seit Beginn gezeigt
 
