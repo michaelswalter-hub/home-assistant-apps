@@ -1,47 +1,30 @@
 :root {
-  color-scheme: light dark;
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #eef1f4;
-  --text: #19202a;
-  --muted: #68717d;
-  --border: #d9dee5;
-  --grid: #e7eaee;
-  --accent: #0288d1;
-  --mark: #0288d1;
-  --up: #c62828;
-  --down: #2e7d32;
-  --shadow: 0 8px 24px rgba(0,0,0,.10);
-  /* Kategoriale Reihenfolge (farbfehlsichtig-geprüft), feste Zuordnung */
-  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2;
-  --s-rest: #aeb5bd;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111418;
-    --surface: #1b2026;
-    --surface-2: #252b33;
-    --text: #f0f3f6;
-    --muted: #a9b1bb;
-    --border: #303842;
-    --grid: #2a3139;
-    --accent: #4fc3f7;
-    --mark: #4fc3f7;
-    --up: #ef9a9a;
-    --down: #81c784;
-    --shadow: 0 8px 24px rgba(0,0,0,.35);
-    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef;
-    --s-rest: #5b6470;
-  }
+  /* Dunkler Stil wie das Michael-Dashboard */
+  color-scheme: dark;
+  --bg: #090b12;
+  --surface: #131722;
+  --surface-2: #1c2130;
+  --text: #f5f7fb;
+  --muted: #9aa3b5;
+  --border: #252b3b;
+  --grid: #1f2433;
+  --accent: #38bdf8;
+  --mark: #38bdf8;
+  --up: #fca5a5;
+  --down: #86efac;
+  --shadow: 0 8px 24px rgba(0,0,0,.45);
+  /* Kategoriale Reihenfolge (farbfehlsichtig-geprüft, dunkle Stufen), feste Zuordnung */
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef;
+  --s-rest: #5b6470;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(900px 520px at 0% -10%, #1d2747 0%, rgba(9,11,18,0) 60%), radial-gradient(800px 500px at 110% 20%, #2b1838 0%, rgba(9,11,18,0) 55%), var(--bg); background-attachment: fixed; color: var(--text); font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 button, input, select { font: inherit; color: inherit; }
 
 .topbar {
   display: flex; align-items: center; gap: 12px; padding: 20px clamp(14px, 4vw, 48px) 14px;
-  background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5;
+  background: rgba(9,11,18,.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5;
 }
 .title-block { flex: 1; min-width: 0; }
 .eyebrow { margin: 0 0 4px; color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .12em; }
@@ -63,7 +46,7 @@ main { padding: 16px clamp(12px, 4vw, 48px) 56px; }
 .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .chip { flex: none; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 13.5px; }
-.chip.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.chip.active { background: var(--accent); border-color: var(--accent); color: #04121c; font-weight: 600; }
 select { padding: 6px 8px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
@@ -144,7 +127,7 @@ tr.neg td { color: var(--down); }
 .picker-title { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 12px; }
 .picker-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pick { padding: 12px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer; font-weight: 600; }
-.pick.current { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pick.current { background: var(--accent); border-color: var(--accent); color: #04121c; }
 .link { border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer; padding: 6px; }
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
@@ -181,8 +164,8 @@ tr.alt td { opacity: .5; }
 
 /* --- Bon per Foto --- */
 .foto-button { display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 14px; border-radius: 12px; border: 0;
-  background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; cursor: pointer; white-space: nowrap; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  background: var(--accent); color: #04121c; font-weight: 700; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #04121c; }
 .btn.danger { color: var(--up); }
 .btn.gross { width: 100%; padding: 14px; font-size: 16px; }
 .foto-vorschau { display: flex; gap: 8px; overflow-x: auto; margin: 8px 0 12px; }
@@ -228,9 +211,9 @@ tr.alt td { opacity: .5; }
 .eingang-zeile.klickbar { cursor: pointer; }
 .kreis.klein { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--grid); border-top-color: var(--accent); animation: spin 1s linear infinite; flex: none; }
 .gesendet { text-align: center; padding: 18px 0 8px; }
-.gesendet .haken { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; background: var(--down); color: #fff; font-size: 34px; line-height: 64px; }
+.gesendet .haken { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 50%; background: var(--down); color: #04121c; font-size: 34px; line-height: 64px; }
 .warn { color: var(--up); }
-.tab .zahl { display: inline-block; min-width: 18px; margin-left: 5px; padding: 1px 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11.5px; line-height: 16px; }
+.tab .zahl { display: inline-block; min-width: 18px; margin-left: 5px; padding: 1px 5px; border-radius: 9px; background: var(--accent); color: #04121c; font-size: 11.5px; line-height: 16px; }
 .tab .zahl[hidden] { display: none; }
 .eingang-zeile img { cursor: zoom-in; }
 .eingang-zeile .knoepfe.senkrecht { flex-direction: column; }

@@ -165,51 +165,71 @@ def _sicher(fn):
         logging.exception("%s fehlgeschlagen", fn.__name__)
 
 
-def preisindex(reihen: dict[str, list[tuple[str, float]]]) -> list[dict]:
-    """Verketteter Preisindex je Monat (100 = erster Monat). reihen: Produkt → [(datum, einzelpreis)] sortiert.
-    Jeder Kauf wird mit dem letzten Preis desselben Produkts verglichen – so stören unterschiedliche
-    Packungsgrößen und Marken innerhalb der Gruppe nicht."""
-    monate: dict[str, list[float]] = {}
-    letzter: dict[str, float] = {}
-    alle = sorted((d, k, p) for k, r in reihen.items() for d, p in r if p and p > 0)
-    for d, k, p in alle:
-        m = d[:7]
-        monate.setdefault(m, [])
-        if k in letzter:
-            monate[m].append(p / letzter[k])
-        letzter[k] = p
-    index, out = 100.0, []
-    for m in sorted(monate):
-        q = monate[m]
-        if q:
-            g = 1.0
-            for x in q:
-                g *= x
-            index *= g ** (1 / len(q))
-        out.append({"d": m + "-15", "v": round(index, 1), "n": len(q)})
+def _median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return None if not n else (xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2)
+
+
+def _bereinigt(reihen: dict) -> dict[str, list[tuple[str, float]]]:
+    """Je Produkt nur Käufe in der häufigsten Einheit und ohne Ausreißer (andere Packung unter gleichem Namen)."""
+    out = {}
+    for k, r in reihen.items():
+        einheiten = [x[2] if len(x) > 2 else "stk" for x in r]
+        haupt = max(set(einheiten), key=einheiten.count) if einheiten else "stk"
+        ps = [(x[0], x[1]) for x in r if x[1] and x[1] > 0 and (x[2] if len(x) > 2 else "stk") == haupt]
+        m = _median([p for _, p in ps])
+        if m:
+            out[k] = [(d, p) for d, p in ps if 0.5 <= p / m <= 2]
     return out
 
 
-def _aenderung(idx: list[dict], monate: int | None = 12):
-    if len(idx) < 2:
+def preisindex(reihen: dict) -> list[dict]:
+    """Preisniveau je Monat: jeder Kauf geteilt durch den üblichen Preis (Median) desselben Produkts,
+    davon der Median je Monat × 100. 100 = üblicher Preis. Marken und Packungsgrößen stören so nicht,
+    und es gibt keine aufsummierten Abweichungen wie bei einer Verkettung."""
+    rein = _bereinigt(reihen)
+    monate: dict[str, list[float]] = {}
+    for r in rein.values():
+        m = _median([p for _, p in r])
+        for d, p in r:
+            monate.setdefault(d[:7], []).append(p / m)
+    return [{"d": m + "-15", "v": round(_median(v) * 100, 1), "n": len(v)} for m, v in sorted(monate.items())]
+
+
+def aenderung(reihen: dict, monate: int | None = 12):
+    """Preisänderung: je Produkt Median der letzten 4 Monate gegen den Median derselben 4 Monate ein Jahr davor
+    (bzw. gegen die ersten 4 Monate), davon der Median über die Produkte der Gruppe."""
+    rein = _bereinigt(reihen)
+    alle = [d for r in rein.values() for d, _ in r]
+    if not alle:
         return None
-    jetzt = idx[-1]
+    ende = date.fromisoformat(max(alle))
+    jetzt_von = (ende - timedelta(days=120)).isoformat()
     if monate is None:
-        basis = idx[0]
+        anfang = date.fromisoformat(min(alle))
+        alt_von, alt_bis = anfang.isoformat(), (anfang + timedelta(days=120)).isoformat()
     else:
-        grenze = (date.fromisoformat(jetzt["d"]) - timedelta(days=30 * monate)).isoformat()
-        frueher = [x for x in idx if x["d"] <= grenze]
-        basis = frueher[-1] if frueher else idx[0]
-    return round((jetzt["v"] / basis["v"] - 1) * 100, 1) if basis["v"] else None
+        alt_bis = (ende - timedelta(days=30 * monate)).isoformat()
+        alt_von = (ende - timedelta(days=30 * monate + 120)).isoformat()
+    if alt_bis >= jetzt_von:
+        return None
+    q = []
+    for r in rein.values():
+        neu = _median([p for d, p in r if d >= jetzt_von])
+        alt = _median([p for d, p in r if alt_von <= d <= alt_bis])
+        if neu and alt:
+            q.append(neu / alt)
+    return round((_median(q) - 1) * 100, 1) if q else None
 
 
 def _gruppen_reihen(where: str = "", params: tuple = ()):
     reihen: dict[str, dict[str, list]] = {}
-    for r in store.q(f"""SELECT pr.produktgruppe g, p.produkt_key k, b.datum d, p.einzelpreis ep
+    for r in store.q(f"""SELECT pr.produktgruppe g, p.produkt_key k, b.datum d, p.einzelpreis ep, p.einheit eh
             FROM positionen p JOIN bons b ON b.id=p.bon_id JOIN produkte pr ON pr.key=p.produkt_key
             WHERE p.art='artikel' AND pr.produktgruppe<>'' AND p.einzelpreis IS NOT NULL {where}
             ORDER BY b.datum""", params):
-        reihen.setdefault(r["g"], {}).setdefault(r["k"], []).append((r["d"], r["ep"]))
+        reihen.setdefault(r["g"], {}).setdefault(r["k"], []).append((r["d"], r["ep"], r["eh"] or "stk"))
     return reihen
 
 
@@ -234,9 +254,9 @@ def produktgruppen_liste():
     out = []
     for r in rows:
         r["warengruppe"] = haeufig.get(r["name"], r["warengruppe"])
-        idx = preisindex(reihen.get(r["name"], {}))
-        out.append({**r, "summe": round(r["summe"] or 0, 2), "aenderung_12m": _aenderung(idx, 12),
-                    "aenderung": _aenderung(idx, None), "vergleiche": sum(x["n"] for x in idx)})
+        rg = reihen.get(r["name"], {})
+        out.append({**r, "summe": round(r["summe"] or 0, 2), "aenderung_12m": aenderung(rg, 12),
+                    "aenderung": aenderung(rg, None)})
     sort = request.args.get("sort", "summe")
     key = {"summe": lambda x: -x["summe"], "kaeufe": lambda x: -x["kaeufe"], "name": lambda x: x["name"].lower(),
            "preis": lambda x: -(x["aenderung_12m"] if x["aenderung_12m"] is not None else -999)}.get(sort, lambda x: -x["summe"])
@@ -261,7 +281,7 @@ def produktgruppe():
         x["summe"] = round(x["summe"] or 0, 2)
     idx = preisindex(reihen)
     return jsonify({"name": name, "produkte": produkte_, "index": idx,
-                    "aenderung_12m": _aenderung(idx, 12), "aenderung": _aenderung(idx, None),
+                    "aenderung_12m": aenderung(reihen, 12), "aenderung": aenderung(reihen, None),
                     "summe": round(sum(x["summe"] for x in produkte_), 2),
                     "summe_zeitraum": round(sum(x["summe_zeitraum"] or 0 for x in produkte_), 2),
                     "zeitraum": {"von": von, "bis": bis},
