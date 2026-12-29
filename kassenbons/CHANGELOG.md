@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Bon-Details: Ort mit kleiner Karte (OpenStreetMap) und Knopf „In Karten öffnen“, der den Laden in Apple Karten sucht
+- Reise: Karte mit allen Belegen der Reise
+
 ## 0.9.0
 
 - Ort, Land und ungefähre Koordinaten für jeden Bon: die KI liest sie von neuen Bons, für alle bisherigen werden sie einmalig aus der Adresse ergänzt

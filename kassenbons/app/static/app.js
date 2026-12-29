@@ -371,6 +371,7 @@ async function renderBons() {
       <p class="meta">${zeitspanne(reise.von, reise.bis)} · ${rows.length} Belege · <b>${eur(reise.summe)}</b></p>
       <div class="reise-teile"><div><h3>Orte</h3>${reise.orte.map((o) => `<div class="mini"><span>${flagge(o.land)} ${esc(o.ort)}</span><b>${eur(o.summe)}</b></div>`).join("")}</div>
       <div><h3>Wofür</h3>${reise.kategorien.map((k) => `<div class="mini"><span>${esc(k.gruppe)}</span><b>${eur(k.summe)}</b></div>`).join("")}</div></div>
+      <div id="reiseKarte"></div>
       <details class="pg-edit"><summary>Reise umbenennen (z. B. Urlaubsort)</summary>
         <div class="pg-zeile"><input id="reiseName" value="${esc(reise.name)}"><button class="btn primary" data-reisename="${reise.id}">Speichern</button></div>
         <p class="note">Der Name wird bei der Suche mitgefunden – z. B. „Ziano“ findet dann alle Belege dieser Reise.</p></details></div>`;
@@ -380,6 +381,7 @@ async function renderBons() {
   } else {
     $("reiseKopf").innerHTML = "";
   }
+  if (reise) miniKarte($("reiseKarte"), rows.map((b) => ({ lat: b.lat, lon: b.lon, titel: b.laden })), 200);
   $("bonListe").innerHTML = `<div class="card-head" style="margin:4px 2px 8px"><span class="note" style="margin:0">${q ? `${rows.length} Treffer für „${esc(q)}“ (alle Zeiträume)` : `${rows.length} Einkäufe`}</span><b>${eur(sum)}</b></div>
     <div class="rows">${rows.length ? rows.map(bonZeile).join("") : `<div class="empty">${q ? "Nichts gefunden." : "Keine Bons in diesem Zeitraum."}</div>`}</div>`;
 }
@@ -459,17 +461,60 @@ async function pgSpeichern(key, name) {
   openProdukt(key);
 }
 
+// --- Kleine Karte aus OpenStreetMap-Kacheln (ohne Bibliothek) ------------------------------
+function kachelXY(lat, lon, z) {
+  const n = 2 ** z, r = (lat * Math.PI) / 180;
+  return [((lon + 180) / 360) * n * 256, ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n * 256];
+}
+function miniKarte(el, punkte, hoehe = 190) {
+  punkte = punkte.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  if (!el || !punkte.length) return;
+  const W = Math.max(260, el.clientWidth || 340), H = hoehe;
+  let z = 15;
+  for (; z > 3; z--) {
+    const xy = punkte.map((p) => kachelXY(p.lat, p.lon, z));
+    const bx = Math.max(...xy.map((q) => q[0])) - Math.min(...xy.map((q) => q[0]));
+    const by = Math.max(...xy.map((q) => q[1])) - Math.min(...xy.map((q) => q[1]));
+    if (bx < W - 60 && by < H - 50) break;
+  }
+  if (punkte.length === 1) z = 13;
+  const xy = punkte.map((p) => kachelXY(p.lat, p.lon, z));
+  const cx = (Math.max(...xy.map((q) => q[0])) + Math.min(...xy.map((q) => q[0]))) / 2;
+  const cy = (Math.max(...xy.map((q) => q[1])) + Math.min(...xy.map((q) => q[1]))) / 2;
+  const x0 = cx - W / 2, y0 = cy - H / 2, n = 2 ** z;
+  let h = "";
+  for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + W) / 256); tx++) {
+    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + H) / 256); ty++) {
+      if (ty < 0 || ty >= n) continue;
+      const wx = ((tx % n) + n) % n;
+      h += `<img src="https://tile.openstreetmap.org/${z}/${wx}/${ty}.png" alt="" loading="lazy" onerror="this.style.visibility='hidden'" style="left:${Math.round(tx * 256 - x0)}px;top:${Math.round(ty * 256 - y0)}px">`;
+    }
+  }
+  h += xy.map((q, i) => `<span class="pin" style="left:${Math.round(q[0] - x0)}px;top:${Math.round(q[1] - y0)}px" title="${esc(punkte[i].titel || "")}"></span>`).join("");
+  el.innerHTML = `<div class="karte" style="height:${H}px">${h}<span class="osm">© OpenStreetMap</span></div>`;
+}
+function kartenLink(b) {
+  const q = [b.laden, b.filiale || b.ort, b.land].filter(Boolean).join(", ");
+  const ll = Number.isFinite(b.lat) ? `&sll=${b.lat},${b.lon}` : "";
+  return `https://maps.apple.com/?q=${encodeURIComponent(q)}${ll}`;
+}
+
 async function openBon(id) {
   const b = await get(`bons/${id}`);
   openSheet(`<h2>${esc(b.laden)} · ${eur(b.summe)}</h2>
-    <div class="meta">${datum(b.datum)}${b.uhrzeit ? ", " + esc(b.uhrzeit) + " Uhr" : ""}${b.filiale ? " · " + esc(b.filiale) : ""} · ${esc(b.pdf_name || "")}</div>
+    <div class="meta">${[datum(b.datum) + (b.uhrzeit ? ", " + esc(b.uhrzeit) + " Uhr" : ""), b.filiale ? esc(b.filiale) : "", esc(b.pdf_name || "")].filter(Boolean).join(" · ")}</div>
     <div class="actions"><button class="btn" data-beleg="${b.id}" data-titel="${esc(b.laden)} · ${datum(b.datum)}">🧾 ${String(b.message_id || "").startsWith("foto:") ? "Foto anzeigen" : "Original-Beleg anzeigen"}</button>${String(b.message_id || "").startsWith("foto:") ? `<button class="btn danger" data-bonloeschen="${b.id}">Bon löschen</button>` : ""}</div>
+    ${b.ort || b.filiale || Number.isFinite(b.lat) ? `<div class="card ort-karte">
+      <div class="card-head"><h2>📍 ${esc([b.ort, b.land].filter(Boolean).join(", ") || b.filiale)}</h2><a class="btn" href="${kartenLink(b)}" target="_blank" rel="noopener">In Karten öffnen</a></div>
+      ${b.filiale && b.filiale !== b.ort ? `<p class="meta" style="margin:0 0 8px">${esc(b.filiale)}</p>` : ""}
+      ${Number.isFinite(b.lat) ? `<div id="bonKarte"></div><p class="note">Ungefähre Lage des Ortes. „In Karten öffnen“ sucht den Laden genau.</p>` : ""}</div>` : ""}
     ${b.pruefen ? `<div class="status error">Die Positionen ergeben ${eur(b.positionen_summe)}, der Bon sagt ${eur(b.summe)}. Vermutlich wurde eine Zeile nicht richtig gelesen.</div>` : ""}
     <div class="card"><table><tr><th>Artikel</th><th>Gruppe</th><th class="n">Preis</th></tr>
     ${b.positionen.map((p) => `<tr class="klickbar${p.preis < 0 ? " neg" : ""}" data-beleg="${b.id}" data-pos="${p.id}" data-titel="${esc(b.laden)} · ${datum(b.datum)}"><td>${esc(p.produkt || p.name)}${p.menge !== 1 ? `<br><small class="note">${p.menge.toLocaleString("de-DE")} ${esc(p.einheit)} × ${eur(p.einzelpreis)}</small>` : ""}</td>
       <td>${p.art === "artikel" ? `<button class="pill" data-gruppe-edit="${esc(p.produkt_key)}" data-name="${esc(p.produkt)}" data-current="${esc(p.gruppe)}">${esc(p.gruppe)}</button>` : `<span class="pill">${{ rabatt: "Rabatt", pfand: "Pfand", pfandrueckgabe: "Pfandrückgabe" }[p.art] || p.art}</span>`}</td>
       <td class="n">${eur(p.preis)}</td></tr>`).join("")}
     <tr><th colspan="2">Summe</th><th class="n">${eur(b.summe)}</th></tr></table></div>`);
+  if (Number.isFinite(b.lat)) miniKarte($("bonKarte"), [{ lat: b.lat, lon: b.lon, titel: b.laden }]);
 }
 
 function gruppePicker(key, name, current) {
