@@ -257,3 +257,9 @@ tr.alt td { opacity: .5; }
 .karte .osm { position: absolute; right: 4px; bottom: 3px; font-size: 10px; color: #222; background: rgba(255,255,255,.75); padding: 1px 4px; border-radius: 4px; }
 .ort-karte a.btn { text-decoration: none; white-space: nowrap; }
 .reise-kopf #reiseKarte { margin: 10px 0 4px; }
+.felder select { width: 100%; min-width: 0; padding: 8px 9px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }
+.eingang-zeile .zicon { width: 54px; height: 54px; flex: none; display: grid; place-items: center; font-size: 26px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.eingang-zeile.leise { opacity: .6; }
+.anleitung { padding-left: 20px; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; line-height: 1.45; }
+.anleitung code, .anleitung pre { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 2px 6px; font-size: 13px; user-select: all; -webkit-user-select: all; }
+.anleitung pre { padding: 8px 10px; margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

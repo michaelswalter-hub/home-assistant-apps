@@ -56,7 +56,8 @@ class Sensor:
             "letzte_bons": [{"id": b["id"], "datum": b["datum"], "laden": b["laden"], "summe": b["summe"],
                              "artikel": b["artikel"]} for b in bons],
             "top_produkte": [{"name": p["name"], "summe": p["summe"], "kaeufe": p["kaeufe"]} for p in produkte],
-            "eingang": len(eingang), "eingang_bereit": sum(1 for e in eingang if e["status"] in ("bereit", "fehler")),
+            "eingang": sum(1 for e in eingang if e["status"] != "wartet_mail"),
+            "eingang_bereit": sum(1 for e in eingang if e["status"] in ("bereit", "fehler", "zahlung")),
         }
         r = requests.post(API + "sensor.kassenbons_monat", headers={"Authorization": f"Bearer {self.token}"},
                           json={"state": m["summe"], "attributes": attrs}, timeout=10)

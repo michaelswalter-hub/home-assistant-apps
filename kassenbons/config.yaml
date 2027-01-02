@@ -1,7 +1,7 @@
 name: "Kassenbons"
-version: "0.9.1"
+version: "0.10.0"
 slug: "kassenbons"
-description: "Wertet Kassenbons aus deinen Mails aus (EDEKA, REWE): Ausgaben, Warengruppen, Produkte und Preise."
+description: "Wertet Kassenbons aus Mails, Fotos und Apple-Pay-Zahlungen aus: Ausgaben, Warengruppen, Produkte und Preise."
 init: false
 arch:
   - aarch64

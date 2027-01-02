@@ -503,7 +503,11 @@ async function openBon(id) {
   const b = await get(`bons/${id}`);
   openSheet(`<h2>${esc(b.laden)} · ${eur(b.summe)}</h2>
     <div class="meta">${[datum(b.datum) + (b.uhrzeit ? ", " + esc(b.uhrzeit) + " Uhr" : ""), b.filiale ? esc(b.filiale) : "", esc(b.pdf_name || "")].filter(Boolean).join(" · ")}</div>
-    <div class="actions"><button class="btn" data-beleg="${b.id}" data-titel="${esc(b.laden)} · ${datum(b.datum)}">🧾 ${String(b.message_id || "").startsWith("foto:") ? "Foto anzeigen" : "Original-Beleg anzeigen"}</button>${String(b.message_id || "").startsWith("foto:") ? `<button class="btn danger" data-bonloeschen="${b.id}">Bon löschen</button>` : ""}</div>
+    ${String(b.message_id || "").startsWith("applepay:")
+      ? `<div class="actions"><button class="btn" data-fotoneu>📷 Bon dazu fotografieren</button><button class="btn danger" data-bonloeschen="${b.id}">Löschen</button></div>
+         <p class="note">Aus einer Apple-Pay-Zahlung („${esc((b.zahlung && b.zahlung.haendler_roh) || b.positionen[0]?.name || "")}“). Fotografierst du den Bon noch, ersetzt er diesen Eintrag.</p>`
+      : `<div class="actions"><button class="btn" data-beleg="${b.id}" data-titel="${esc(b.laden)} · ${datum(b.datum)}">🧾 ${String(b.message_id || "").startsWith("foto:") ? "Foto anzeigen" : "Original-Beleg anzeigen"}</button>${String(b.message_id || "").startsWith("foto:") ? `<button class="btn danger" data-bonloeschen="${b.id}">Bon löschen</button>` : ""}</div>
+         ${b.zahlung ? `<p class="note">💳 Mit Apple Pay bezahlt${b.zahlung.karte ? " (" + esc(b.zahlung.karte) + ")" : ""}</p>` : ""}`}
     ${b.ort || b.filiale || Number.isFinite(b.lat) ? `<div class="card ort-karte">
       <div class="card-head"><h2>📍 ${esc([b.ort, b.land].filter(Boolean).join(", ") || b.filiale)}</h2><a class="btn" href="${kartenLink(b)}" target="_blank" rel="noopener">In Karten öffnen</a></div>
       ${b.filiale && b.filiale !== b.ort ? `<p class="meta" style="margin:0 0 8px">${esc(b.filiale)}</p>` : ""}
@@ -737,6 +741,7 @@ async function renderEingang() {
   const liste = await get("eingang");
   if (state.tab !== "eingang") return;
   const zeile = (e) => {
+    if (e.typ === "zahlung") return zahlungZeile(e);
     const bild = `<img src="${api(`eingang/${e.id}/bild/vorschau.jpg`)}" alt="Foto ansehen" loading="lazy" data-fotozeigen="${e.id}" data-n="${e.bilder}">`;
     if (e.status === "wartet" || e.status === "liest") {
       return `<div class="eingang-zeile">${bild}<div class="info"><b>Wird gelesen …</b><small>gesendet ${zeitpunkt(e.eingang)}</small></div><div class="kreis klein"></div></div>`;
@@ -754,8 +759,9 @@ async function renderEingang() {
   $("view").innerHTML = `<section class="card">
     <div class="card-head"><h2>📥 Eingang</h2><button class="btn primary" data-fotoneu>📷 Bon fotografieren</button></div>
     ${liste.length ? `<p class="note" style="margin:0 0 6px">Tippe auf einen Beleg, um ihn zu prüfen und zu korrigieren. „OK“ übernimmt ihn so, wie er gelesen wurde. Antippen des Fotos zeigt es groß.</p>${liste.map(zeile).join("")}`
-      : `<p class="meta">Keine Belege im Eingang. Fotografierte Bons landen hier, bis du sie mit OK übernimmst.</p>`}
-  </section>`;
+      : `<p class="meta">Keine Belege im Eingang. Fotografierte Bons und Apple-Pay-Zahlungen landen hier, bis du sie mit OK übernimmst.</p>`}
+  </section>
+  ${applePayKarte()}`;
   if (liste.some((e) => e.status === "wartet" || e.status === "liest")) {
     eingangTimer = setTimeout(() => { if (state.tab === "eingang" && $("sheet").hidden) { loadStatus(); renderEingang(); } }, 4000);
   }
@@ -782,6 +788,83 @@ async function eingangOk(id, knopf) {
   try { await post(`eingang/${id}/ok`); } catch (err) { alert(err.message); }
   await loadStatus();
   render();
+}
+
+// --- Apple Pay: Zahlungen aus der Wallet-Automation -------------------------------------
+const zahlungen = {};
+function zahlungBetrag(z) {
+  return z.waehrung && z.waehrung !== "EUR" ? `${Number(z.betrag).toLocaleString("de-DE", { minimumFractionDigits: 2 })} ${esc(z.waehrung)}` : eur(z.betrag);
+}
+function zahlungZeile(z) {
+  zahlungen[z.zid] = z;
+  const wann = `${datum(z.datum)}${z.uhrzeit ? ", " + esc(z.uhrzeit) : ""}`;
+  if (z.status === "wartet_mail") {
+    return `<div class="eingang-zeile klickbar leise" data-zahlung="${z.zid}"><div class="zicon">💳</div>
+      <div class="info"><b>${esc(z.laden || z.haendler_roh)} · ${wann} · ${zahlungBetrag(z)}</b>
+        <small>Apple Pay · wartet auf den Bon per Mail</small></div></div>`;
+  }
+  return `<div class="eingang-zeile klickbar" data-zahlung="${z.zid}"><div class="zicon">💳</div>
+    <div class="info"><b>${esc(z.laden || z.haendler_roh)} · ${wann} · ${zahlungBetrag(z)}</b>
+      <small>Apple Pay${z.karte ? " · " + esc(z.karte) : ""} · ${esc(z.warengruppe || "Kategorie wird ermittelt …")}</small>
+      ${z.waehrung !== "EUR" ? `<small class="warn">Betrag in ${esc(z.waehrung)} – wird ohne Umrechnung gezählt</small>` : ""}</div>
+    <div class="knoepfe"><button class="btn primary" data-zahlungok="${z.zid}">OK</button></div></div>`;
+}
+function zahlungOeffnen(zid) {
+  const z = zahlungen[zid];
+  if (!z) return;
+  const gruppen = state.status.warengruppen;
+  openSheet(`<h2>💳 Apple-Pay-Zahlung</h2>
+    <div class="meta">${datum(z.datum)}${z.uhrzeit ? ", " + esc(z.uhrzeit) + " Uhr" : ""} · ${zahlungBetrag(z)}${z.karte ? " · " + esc(z.karte) : ""}</div>
+    <p class="note">Von Apple gemeldet: „${esc(z.haendler_roh)}“</p>
+    ${z.status === "wartet_mail" ? `<div class="status">Von diesem Laden kommen Bons per Mail. Die Zahlung wartet bis zu 2 Tage auf den Mail-Bon und wird dann automatisch mit ihm verbunden. Du kannst sie aber auch jetzt übernehmen.</div>` : ""}
+    <div class="felder">
+      <label class="breit">Laden<input id="zLaden" value="${esc(z.laden || "")}" autocomplete="off"></label>
+      <label class="breit">Warengruppe<select id="zGruppe">${gruppen.map((g) => `<option${g === (z.warengruppe || "Sonstiges") ? " selected" : ""}>${esc(g)}</option>`).join("")}</select></label>
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-zahlungspeichern="${z.zid}">OK, als Ausgabe übernehmen</button>
+      <button class="btn" data-fotoneu>📷 Bon dazu fotografieren</button>
+      <button class="btn danger" data-zahlungweg="${z.zid}">Verwerfen</button>
+    </div>
+    <p class="note">Mit Foto bekommst du die einzelnen Artikel. Die Zahlung wird dann automatisch mit dem Bon verbunden und nur einmal gezählt. Das gilt auch, wenn später ein Bon per Mail kommt.</p>`);
+}
+async function zahlungOk(zid, knopf, felder) {
+  if (knopf) { knopf.disabled = true; knopf.textContent = "…"; }
+  try { await post(`zahlungen/${zid}/ok`, felder || {}); } catch (err) { alert(err.message); }
+  closeSheet(); await loadStatus(); render();
+}
+async function zahlungWeg(zid) {
+  if (!confirm("Diese Zahlung verwerfen? Sie wird nicht gezählt.")) return;
+  try { await post(`zahlungen/${zid}/verwerfen`); } catch (err) { alert(err.message); }
+  closeSheet(); await loadStatus(); render();
+}
+function applePayKarte() {
+  const a = (state.status && state.status.applepay) || {};
+  if (a.anzahl) {
+    return `<section class="card"><div class="card-head"><h2>💳 Apple Pay</h2><button class="btn" data-applepayhilfe>Anleitung</button></div>
+      <p class="meta" style="margin:0">${a.empfang ? "✓ Empfang aktiv" : "⚠ Keine Verbindung zu Home Assistant"} · ${a.anzahl} ${a.anzahl === 1 ? "Zahlung" : "Zahlungen"} erhalten${a.letzte ? `, zuletzt ${zeitpunkt(a.letzte)}` : ""}</p></section>`;
+  }
+  return `<section class="card"><div class="card-head"><h2>💳 Apple Pay</h2></div>
+    <p class="meta" style="margin:0 0 10px">Zahlungen mit Apple Pay können automatisch hier landen. Dafür brauchst du einmal eine Automation in der Kurzbefehle-App.</p>
+    <button class="btn primary" data-applepayhilfe>Einrichten</button>
+    ${a.empfang === false ? `<p class="note warn">Die App ist gerade nicht mit Home Assistant verbunden.</p>` : ""}</section>`;
+}
+function applePayHilfe() {
+  openSheet(`<h2>💳 Apple Pay einrichten</h2>
+    <p class="meta">Einmalig auf dem iPhone in der App <b>Kurzbefehle</b>:</p>
+    <ol class="anleitung">
+      <li>Unten <b>Automation</b> → <b>+</b> (oben rechts) → <b>Transaktion</b>.</li>
+      <li>Bei <b>Karte</b> deine Karten in Wallet auswählen. Bei <b>Kategorie</b> und <b>Händler</b> nichts einschränken. <b>Sofort ausführen</b> wählen, <b>Bei Ausführung mitteilen</b> aus. → <b>Weiter</b>.</li>
+      <li><b>Neuer leerer Kurzbefehl</b> → Aktion suchen: <b>Ereignis auslösen</b> (englisch „Fire Event“) von der App <b>Home Assistant</b>.</li>
+      <li>Bei <b>Ereignis</b> eintragen: <code>kassenbons_zahlung</code></li>
+      <li>Bei <b>Ereignisdaten</b> diesen Text eintragen und die drei Platzhalter durch die blauen Variablen der <b>Kurzbefehleingabe</b> ersetzen (antippen → <b>Kurzbefehleingabe</b> → Eigenschaft <b>Händler</b>, <b>Betrag</b>, <b>Karte</b>):
+        <pre>{"haendler": "HÄNDLER",
+ "betrag": "BETRAG",
+ "karte": "KARTE"}</pre></li>
+      <li><b>Fertig</b>. Bei der ersten Zahlung fragt das iPhone evtl. einmal, ob der Kurzbefehl Home Assistant nutzen darf – erlauben.</li>
+    </ol>
+    <p class="note">Ab dann landet jede Apple-Pay-Zahlung nach ein paar Sekunden hier im Eingang. Zahlungen bei Läden, die Bons per Mail schicken (${esc(((state.status && state.status.laeden_mail) || []).join(", ") || "EDEKA, REWE")}), warten auf den Mail-Bon und werden mit ihm verbunden.</p>
+    <p class="note">Es kommen nur Zahlungen mit Apple Pay am iPhone oder an der Watch an, nicht mit der echten Karte.</p>`);
 }
 
 function posZeile(p, i) {
@@ -858,7 +941,7 @@ async function fotoVerwerfen(id) {
   return true;
 }
 async function bonLoeschen(id) {
-  if (!confirm("Diesen fotografierten Bon löschen?")) return;
+  if (!confirm("Diesen Eintrag löschen? Er wird dann nicht mehr gezählt.")) return;
   const r = await fetch(api(`bons/${id}`), { method: "DELETE" });
   if (!r.ok) { alert((await r.json().catch(() => ({}))).error || "Löschen fehlgeschlagen"); return; }
   closeSheet(); await loadStatus(); render();
@@ -886,6 +969,15 @@ document.addEventListener("click", (e) => {
   if (nm) { post(`eingang/${nm.dataset.nochmal}/nochmal`).then(() => { loadStatus(); render(); }); return; }
   const ew = t.closest("[data-eingangweg]");
   if (ew) { fotoVerwerfen(ew.dataset.eingangweg); return; }
+  const zo = t.closest("[data-zahlungok]");
+  if (zo) { e.stopPropagation(); zahlungOk(zo.dataset.zahlungok, zo); return; }
+  const zs = t.closest("[data-zahlungspeichern]");
+  if (zs) { zahlungOk(zs.dataset.zahlungspeichern, zs, { laden: $("zLaden").value.trim(), warengruppe: $("zGruppe").value }); return; }
+  const zw = t.closest("[data-zahlungweg]");
+  if (zw) { zahlungWeg(zw.dataset.zahlungweg); return; }
+  if (t.closest("[data-applepayhilfe]")) { applePayHilfe(); return; }
+  const zz = t.closest("[data-zahlung]");
+  if (zz) { zahlungOeffnen(zz.dataset.zahlung); return; }
   const eof = t.closest("[data-eingangoeffnen]");
   if (eof) { eingangOeffnen(eof.dataset.eingangoeffnen); return; }
   const pw = t.closest("[data-posweg]");
