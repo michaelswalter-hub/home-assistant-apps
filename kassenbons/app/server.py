@@ -17,6 +17,7 @@ from erfassen import Erfasser, ort_felder, produkt_key
 from foto import LAEDEN, FotoBons
 from markierung import fehlende_doppelte, finden, zeilen
 from store import KATEGORIEN, WARENGRUPPEN, Store
+from zahlungen import Zahlungen
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DATA = Path(os.environ.get("BON_DATA_DIR", "/data/bons"))
@@ -34,6 +35,7 @@ def load_options() -> dict:
 store = Store(DATA / "bons.db")
 erfasser = Erfasser(store, load_options())
 fotos = FotoBons(erfasser, DATA)
+zahlungen = Zahlungen(erfasser, load_options().get("laeden") or [])
 app = Flask(__name__, static_folder=None)
 app.json.sort_keys = False
 INGRESS_IPS = {"172.30.32.2", "127.0.0.1"}
@@ -448,7 +450,10 @@ def status():
         "kosten_usd": round(u["input"] / 1e6 * 0.10 + u["output"] / 1e6 * 0.50, 3),
         "laeden": [r["laden"] for r in store.q("SELECT DISTINCT laden FROM bons ORDER BY laden")],
         "laeden_vorschlag": LAEDEN,
-        "eingang": fotos.anzahl(),
+        "eingang": fotos.anzahl() + zahlungen.anzahl(),
+        "applepay": {"empfang": zahlungen.verbunden_ws, "letzte": zahlungen.letztes_ereignis,
+                     "anzahl": store.one("SELECT COUNT(*) n FROM zahlungen")["n"]},
+        "laeden_mail": sorted(zahlungen.mail_laeden),
         "warengruppen": WARENGRUPPEN,
         "kategorien": KATEGORIEN,
         "ki": bool(erfasser.api_key),
@@ -694,6 +699,7 @@ def bon(bon_id):
         return jsonify({"error": "Nicht gefunden"}), 404
     b["positionen"] = store.q("""SELECT p.*, COALESCE(pr.warengruppe,'Sonstiges') gruppe FROM positionen p
                                  LEFT JOIN produkte pr ON pr.key=p.produkt_key WHERE p.bon_id=? ORDER BY p.id""", (bon_id,))
+    b["zahlung"] = zahlungen.zu_bon(bon_id)
     return jsonify(b)
 
 
@@ -713,7 +719,33 @@ def eingang_neu():
 
 @app.get("/api/eingang")
 def eingang_liste():
-    return jsonify(fotos.liste())
+    liste = fotos.liste()
+    for z in zahlungen.liste():
+        liste.append({**z, "typ": "zahlung", "zid": z["id"], "id": f"z{z['id']}", "eingang": z["zeit"],
+                      "status": "wartet_mail" if z["status"] == "wartet_mail" else "zahlung"})
+    return jsonify(sorted(liste, key=lambda x: x["eingang"] or "", reverse=True))
+
+
+# --- Apple-Pay-Zahlungen --------------------------------------------------------------
+@app.post("/api/zahlungen/<int:zid>/ok")
+def zahlung_ok(zid):
+    body = request.get_json(silent=True) or {}
+    try:
+        bon_id = zahlungen.ok(zid, body.get("laden"), body.get("warengruppe"))
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    _sensor_wecken()
+    return jsonify({"ok": True, "id": bon_id})
+
+
+@app.post("/api/zahlungen/<int:zid>/verwerfen")
+def zahlung_verwerfen(zid):
+    try:
+        zahlungen.verwerfen(zid)
+    except ValueError as err:
+        return jsonify({"error": str(err)}), 400
+    _sensor_wecken()
+    return jsonify({"ok": True})
 
 
 @app.get("/api/eingang/<entwurf>")
@@ -738,6 +770,7 @@ def eingang_ok(entwurf):
         bon_id = fotos.ok(entwurf)
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
+    _sicher(zahlungen.abgleich)
     _sensor_wecken()
     produktgruppen_im_hintergrund()
     return jsonify({"ok": True, "id": bon_id})
@@ -758,6 +791,7 @@ def foto_speichern(entwurf):
         bon_id = fotos.speichern(entwurf, (request.get_json(silent=True) or {}).get("bon") or {})
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
+    _sicher(zahlungen.abgleich)
     _sensor_wecken()
     produktgruppen_im_hintergrund()
     return jsonify({"ok": True, "id": bon_id})
@@ -776,7 +810,14 @@ def foto_verwerfen(entwurf):
 @app.delete("/api/bons/<int:bon_id>")
 def bon_loeschen(bon_id):
     try:
-        fotos.loeschen(bon_id)
+        b = store.one("SELECT message_id FROM bons WHERE id=?", (bon_id,))
+        if b and str(b["message_id"]).startswith("applepay:"):
+            with store.tx() as c:
+                c.execute("DELETE FROM positionen WHERE bon_id=?", (bon_id,))
+                c.execute("DELETE FROM bons WHERE id=?", (bon_id,))
+                c.execute("UPDATE zahlungen SET status='verworfen', bon_id=NULL WHERE bon_id=? AND status='uebernommen'", (bon_id,))
+        else:
+            fotos.loeschen(bon_id)
     except ValueError as err:
         return jsonify({"error": str(err)}), 400
     _sensor_wecken()
@@ -848,12 +889,15 @@ if __name__ == "__main__":
         except Exception:
             logging.exception("Einsortieren fehlgeschlagen")
         _sicher(produktgruppen_zuordnen)
+        _sicher(zahlungen.abgleich)
         orte_und_reisen()
         sensor.wake.set()
     erfasser.nach_lauf = nach_lauf
     SENSOR_WECKEN.append(sensor.wake.set)
     fotos.nach_lesen = sensor.wake.set
+    zahlungen.nach_aenderung = sensor.wake.set
     sensor.start()
+    zahlungen.start()
     erfasser.start()
     fotos.start()
     serve(app, host="0.0.0.0", port=8099, threads=6)

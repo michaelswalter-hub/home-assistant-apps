@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+- Apple Pay: Zahlungen kommen über eine Wallet-Automation in der Kurzbefehle-App (Ereignis `kassenbons_zahlung` über die Home-Assistant-App) automatisch in den Eingang; Anleitung im Reiter „Eingang“
+- Die KI macht aus dem Händlernamen der Bank einen lesbaren Laden, erkennt den Ort und schlägt eine Warengruppe vor; bei späteren Zahlungen im selben Laden gilt deine Wahl
+- OK übernimmt die Zahlung als Ausgabe mit einer Position; Laden und Warengruppe lassen sich vorher ändern
+- Kein doppeltes Zählen: Zahlungen werden mit Bons gleichen Betrags vom selben Tag verbunden (Foto oder Mail); ein schon übernommener Apple-Pay-Eintrag wird durch den echten Bon ersetzt
+- Bei Läden mit Bon per Mail (z. B. EDEKA, REWE) wartet die Zahlung bis zu 2 Tage auf den Mail-Bon, bevor sie im Eingang zählt
+- Bon-Details zeigen „Mit Apple Pay bezahlt“
+
 ## 0.9.1
 
 - Bon-Details: Ort mit kleiner Karte (OpenStreetMap) und Knopf „In Karten öffnen“, der den Laden in Apple Karten sucht
